@@ -1,4 +1,4 @@
-"""Script kiểm tra repository WeatherRepository."""
+"""Test the WeatherRepository."""
 
 from datetime import date
 from app.collector.api_client import OpenMeteoClient
@@ -9,12 +9,12 @@ from app.database.models import Location
 
 
 def test_repository():
-    """Kiểm tra repository WeatherRepository."""
+    """Test the WeatherRepository."""
     db = session_local()
     client = OpenMeteoClient()
 
     try:
-        # 1. Lấy location đầu tiên
+        # 1. Get the first location
         location = (
             db.query(Location)
             .filter(Location.is_active.is_(True))
@@ -31,7 +31,7 @@ def test_repository():
         print(f"Location: {location.name}")
         print(f"Date range: {start_date} -> {end_date}")
 
-        # 2. Gọi API
+        # 2. Call the API
         api_response = client.get_hourly_weather(
             latitude=location.latitude,
             longitude=location.longitude,
@@ -39,14 +39,14 @@ def test_repository():
             end_date=end_date,
         )
 
-        # 3. Validate dữ liệu
+        # 3. Validate the data
         records = WeatherDataValidator.validate_and_transform(
             api_response=api_response, location_id=location.id, model=client.model
         )
 
         print(f"\nValidated records: {len(records)}")
 
-        # 4. Lưu PostgreSQL
+        # 4. Store data in PostgreSQL
         repository = WeatherRepository(db)
 
         try:
@@ -60,12 +60,12 @@ def test_repository():
             db.rollback()
             raise
 
-        # 5. Kiểm tra số lượng bản ghi
+        # 5. Check the record count
         total = repository.count_by_location(location.id)
 
         print(f"Total records in database: {total}")
 
-        # 6. Kiểm tra một số bản ghi
+        # 6. Check some records
         saved_records = repository.get_by_location(location_id=location.id, limit=5)
 
         print("\nLatest 5 records:")

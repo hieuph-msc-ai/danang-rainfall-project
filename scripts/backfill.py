@@ -1,4 +1,4 @@
-"""Script backfill dữ liệu thời tiết từ Open-Meteo Archive API vào PostgreSQL."""
+"""Backfill weather data from the Open-Meteo Archive API into PostgreSQL."""
 
 import argparse
 import calendar
@@ -10,7 +10,7 @@ from app.database.models import Location, DataCollectionLog
 
 
 def parse_date(value: str) -> date:
-    """Chuyển chuỗi YYYY-MM-DD thành date."""
+    """Convert a YYYY-MM-DD string to a date."""
     try:
         return date.fromisoformat(value)
     except ValueError as error:
@@ -21,8 +21,8 @@ def parse_date(value: str) -> date:
 
 def generate_month_ranges(start_date: date, end_date: date) -> list[tuple[date, date]]:
     """
-    Chia khoảng thời gian thành các khoảng theo tháng.
-    Ngày đầu và cuối được tính inclusive.
+    Split a date range into monthly intervals.
+    The start and end dates are inclusive.
     """
 
     if start_date > end_date:
@@ -46,7 +46,7 @@ def generate_month_ranges(start_date: date, end_date: date) -> list[tuple[date, 
 
 
 def has_weather_data(api_response: dict) -> bool:
-    """Kiểm tra API có trả về ít nhất một giá trị thời tiết hay không."""
+    """Check whether the API returns at least one weather value."""
 
     hourly = api_response.get("hourly", {})
 
@@ -63,9 +63,9 @@ def find_latest_available_date(
     client: OpenMeteoClient, location: Location, max_lookback_days: int = 30
 ) -> date:
     """
-    Tìm ngày gần nhất mà Open-Meteo Archive API có dữ liệu.
+    Find the most recent date with data in the Open-Meteo Archive API.
 
-    Kiểm tra từng ngày lùi dần từ hôm qua.
+    Check each day, moving backward from yesterday.
     """
 
     today = datetime.now(timezone.utc).date()
@@ -106,7 +106,7 @@ def save_collection_log(
     records_fetched: int,
     error_message: str | None = None,
 ):
-    """Lưu kết quả một lần thu thập vào data_collection_logs."""
+    """Save the result of a collection run to data_collection_logs."""
 
     log = DataCollectionLog(
         location_id=location.id,
@@ -131,12 +131,12 @@ def run_backfill(
     location_limit: int | None = None,
     month_limit: int | None = None,
 ):
-    """Chạy backfill dữ liệu thời tiết từ Open-Meteo Archive API vào PostgreSQL."""
+    """Backfill weather data from the Open-Meteo Archive API into PostgreSQL."""
     db = session_local()
     client = OpenMeteoClient()
 
     try:
-        # 1. Lấy danh sách location
+        # 1. Get the list of locations
         query = (
             db.query(Location)
             .filter(Location.is_active.is_(True))
@@ -151,7 +151,7 @@ def run_backfill(
         if not locations:
             raise ValueError("Không tìm thấy location đang hoạt động")
 
-        # 2. Chia khoảng thời gian theo tháng
+        # 2. Split the date range into monthly intervals
         month_ranges = generate_month_ranges(start_date, end_date)
 
         if month_limit is not None:
@@ -167,7 +167,7 @@ def run_backfill(
         print(f"Total tasks: {total_tasks}")
         print(f"Model: {client.model}")
 
-        # 3. Khởi tạo Collector
+        # 3. Initialize the collector
         collector = WeatherCollector(db=db, client=client)
 
         success_count = 0
@@ -175,7 +175,7 @@ def run_backfill(
         total_records = 0
         task_number = 0
 
-        # 4. Thu thập từng tháng, từng location
+        # 4. Collect data for each month and location
         for month_start, month_end in month_ranges:
             print("\n" + "=" * 55)
             print(f"MONTH: {month_start} -> {month_end}")
@@ -235,7 +235,7 @@ def run_backfill(
                     print(f"BACKFILL FAILED: {location.name}")
                     print(f"Error: {error_message}")
 
-        # 5. Tổng kết
+        # 5. Print the summary
         print("\n========== BACKFILL SUMMARY ==========")
         print(f"Total tasks: {total_tasks}")
         print(f"Successful tasks: {success_count}")
@@ -250,7 +250,7 @@ def run_backfill(
 
 
 def main():
-    """ "Chạy script backfill dữ liệu thời tiết từ Open-Meteo Archive API vào PostgreSQL."""
+    """Run the script to backfill weather data from the Open-Meteo Archive API into PostgreSQL."""
     parser = argparse.ArgumentParser(
         description="Open-Meteo historical weather backfill"
     )

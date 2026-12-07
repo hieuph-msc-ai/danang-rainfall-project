@@ -1,4 +1,4 @@
-"""Script kiểm tra validator WeatherDataValidator."""
+"""Test the WeatherDataValidator."""
 
 from datetime import datetime, timedelta, timezone
 from app.collector.api_client import OpenMeteoClient
@@ -8,12 +8,12 @@ from app.database.models import Location
 
 
 def test_validator():
-    """Kiểm tra validator WeatherDataValidator."""
+    """Test the WeatherDataValidator."""
     db = session_local()
     client = OpenMeteoClient()
 
     try:
-        # Lấy một location để kiểm thử
+        # Get a location for testing
         location = (
             db.query(Location)
             .filter(Location.is_active.is_(True))
@@ -24,14 +24,14 @@ def test_validator():
         if not location:
             raise ValueError("Không tìm thấy location trong database")
 
-        # Lấy dữ liệu 7 ngày gần nhất
+        # Get data for the most recent 7 days
         end_date = datetime.now(timezone.utc).date() - timedelta(days=7)
         start_date = end_date - timedelta(days=6)
 
         print(f"Testing location: {location.name}")
         print(f"Date range: {start_date} -> {end_date}")
 
-        # Gọi Open-Meteo API
+        # Call the Open-Meteo API
         api_response = client.get_hourly_weather(
             latitude=location.latitude,
             longitude=location.longitude,
@@ -39,12 +39,12 @@ def test_validator():
             end_date=end_date,
         )
 
-        # Kiểm tra và chuẩn hóa dữ liệu
+        # Validate and normalize the data
         records = WeatherDataValidator.validate_and_transform(
             api_response=api_response, location_id=location.id, model=client.model
         )
 
-        # Thống kê kết quả
+        # Summarize the results
         print("\n========== VALIDATOR REPORT ==========")
         print(f"Location: {location.name}")
         print(f"Total records: {len(records)}")

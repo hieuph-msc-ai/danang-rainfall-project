@@ -1,4 +1,4 @@
-"""Module chứa các cấu hình liên quan đến các location trong ứng dụng."""
+"""Configuration related to application locations."""
 
 LOCATIONS = [
     {"name": "Hai Chau", "latitude": 16.0471, "longitude": 108.2068},

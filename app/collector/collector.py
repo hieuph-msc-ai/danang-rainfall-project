@@ -1,4 +1,4 @@
-"""Module điều phối quá trình thu thập dữ liệu thời tiết từ Open-Meteo và lưu vào PostgreSQL."""
+"""Coordinate weather data collection from Open-Meteo and storage in PostgreSQL."""
 
 from datetime import date
 from sqlalchemy.orm import Session
@@ -10,8 +10,8 @@ from app.repositories.weather_repository import WeatherRepository
 
 class WeatherCollector:
     """
-    Điều phối quá trình thu thập dữ liệu thời tiết
-    từ Open-Meteo và lưu vào PostgreSQL.
+    Coordinate weather data collection from Open-Meteo
+    and storage in PostgreSQL.
     """
 
     def __init__(self, db: Session, client: OpenMeteoClient | None = None):
@@ -23,7 +23,7 @@ class WeatherCollector:
         self, location: Location, start_date: date, end_date: date
     ) -> dict:
         """
-        Thu thập dữ liệu cho một location trong khoảng ngày chỉ định.
+        Collect data for a location over the specified date range.
         """
 
         if start_date > end_date:
@@ -33,7 +33,7 @@ class WeatherCollector:
             print(f"\nCollecting: {location.name}")
             print(f"Date range: {start_date} -> {end_date}")
 
-            # 1. Gọi Open-Meteo API
+            # 1. Call the Open-Meteo API
             api_response = self.client.get_hourly_weather(
                 latitude=location.latitude,
                 longitude=location.longitude,
@@ -41,18 +41,18 @@ class WeatherCollector:
                 end_date=end_date,
             )
 
-            # 2. Cập nhật tọa độ grid nếu API trả về
+            # 2. Update grid coordinates if returned by the API
             location.grid_latitude = api_response.get("latitude")
             location.grid_longitude = api_response.get("longitude")
 
-            # 3. Validate và chuẩn hóa dữ liệu
+            # 3. Validate and normalize the data
             records = WeatherDataValidator.validate_and_transform(
                 api_response=api_response,
                 location_id=location.id,
                 model=self.client.model,
             )
 
-            # 4. UPSERT vào PostgreSQL
+            # 4. Upsert data into PostgreSQL
             processed = self.repository.upsert_weather_records(records)
 
             # 5. Commit transaction
@@ -79,8 +79,8 @@ class WeatherCollector:
 
     def collect_all_locations(self, start_date: date, end_date: date) -> list[dict]:
         """
-        Thu thập dữ liệu cho tất cả location đang hoạt động.
-        Mỗi location được xử lý trong transaction riêng.
+        Collect data for all active locations.
+        Process each location in a separate transaction.
         """
 
         locations = (

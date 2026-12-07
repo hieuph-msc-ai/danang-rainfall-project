@@ -1,4 +1,4 @@
-"""Repository quản lý thao tác truy vấn dữ liệu thời tiết."""
+"""Repository for managing weather data queries."""
 
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -15,7 +15,7 @@ class WeatherRepository:
     def upsert_weather_records(
         self, records: list[dict], batch_size: int = 1000
     ) -> int:
-        """Insert hoặc update dữ liệu thời tiết."""
+        """Insert or update weather data."""
 
         if not records:
             return 0
@@ -49,7 +49,7 @@ class WeatherRepository:
         return total_processed
 
     def count_by_location(self, location_id: int) -> int:
-        """Đếm số bản ghi của một location."""
+        """Count records for a location."""
 
         return (
             self.db.query(WeatherData)
@@ -58,7 +58,7 @@ class WeatherRepository:
         )
 
     def get_by_location(self, location_id: int, limit: int = 100) -> list[WeatherData]:
-        """Lấy dữ liệu mới nhất của một location."""
+        """Get the latest data for a location."""
 
         return (
             self.db.query(WeatherData)
@@ -71,7 +71,7 @@ class WeatherRepository:
     def get_by_date_range(
         self, location_id: int, start_date, end_date
     ) -> list[WeatherData]:
-        """Lấy dữ liệu trong khoảng thời gian."""
+        """Get data within a date range."""
 
         return (
             self.db.query(WeatherData)
@@ -85,7 +85,7 @@ class WeatherRepository:
         )
 
     def count_by_date_range(self, location_id: int, start_date, end_date) -> int:
-        """Đếm số bản ghi trong khoảng thời gian."""
+        """Count records within a date range."""
 
         return (
             self.db.query(WeatherData)

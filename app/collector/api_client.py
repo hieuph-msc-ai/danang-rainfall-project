@@ -1,4 +1,4 @@
-"""Client để gọi API từ Open-Meteo."""
+"""Client for calling the Open-Meteo API."""
 
 from datetime import date
 import requests
@@ -6,7 +6,7 @@ from app.utils.constant import HOURLY_VARIABLES, BASE_URL
 
 
 class OpenMeteoClient:
-    """Client để gọi API từ Open-Meteo."""
+    """Client for calling the Open-Meteo API."""
 
     def __init__(self, model="ecmwf_ifs"):
         self.model = model
@@ -15,7 +15,7 @@ class OpenMeteoClient:
     def get_hourly_weather(
         self, latitude: float, longitude: float, start_date: date, end_date: date
     ):
-        """Lấy dữ liệu thời tiết hàng giờ từ Open-Meteo API."""
+        """Fetch hourly weather data from the Open-Meteo API."""
         params = {
             "latitude": latitude,
             "longitude": longitude,
@@ -45,5 +45,5 @@ class OpenMeteoClient:
         return data
 
     def close(self):
-        """Đóng session khi không còn sử dụng."""
+        """Close the session when it is no longer in use."""
         self.session.close()

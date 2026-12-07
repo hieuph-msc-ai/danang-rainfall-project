@@ -1,4 +1,4 @@
-"""Script để seed dữ liệu vị trí vào cơ sở dữ liệu."""
+"""Seed location data into the database."""
 
 from sqlalchemy.dialects.postgresql import insert
 from app.database.connection import session_local
@@ -7,7 +7,7 @@ from app.config.locations import LOCATIONS
 
 
 def seed_locations():
-    """Seed dữ liệu vị trí vào cơ sở dữ liệu."""
+    """Seed location data into the database."""
     db = session_local()
 
     try:

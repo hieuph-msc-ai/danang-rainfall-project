@@ -1,4 +1,4 @@
-"""Module chứa các thiết lập kết nối cơ sở dữ liệu và các tiện ích liên quan."""
+"""Database connection settings and related utilities."""
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker

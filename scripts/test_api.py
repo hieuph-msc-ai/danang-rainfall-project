@@ -1,4 +1,4 @@
-"""Script kiểm tra API Open-Meteo cho tất cả các location trong cơ sở dữ liệu."""
+"""Test the Open-Meteo API for all locations in the database."""
 
 from datetime import datetime, timedelta, timezone
 import pandas as pd
@@ -8,7 +8,7 @@ from app.database.models import Location
 
 
 def test_locations():
-    """Kiểm tra API Open-Meteo cho tất cả các location trong cơ sở dữ liệu."""
+    """Test the Open-Meteo API for all locations in the database."""
 
     db = session_local()
     client = OpenMeteoClient()
