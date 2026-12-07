@@ -7,6 +7,7 @@ from app.collector.api_client import OpenMeteoClient, HOURLY_VARIABLES
 from app.collector.collector import WeatherCollector
 from app.database.connection import session_local
 from app.database.models import Location, DataCollectionLog
+from app.utils.constant import LOCAL_TIMEZONE
 
 
 def parse_date(value: str) -> date:
@@ -68,7 +69,7 @@ def find_latest_available_date(
     Check each day, moving backward from yesterday.
     """
 
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(LOCAL_TIMEZONE).date()
 
     for days_ago in range(1, max_lookback_days + 1):
         candidate = today - timedelta(days=days_ago)

@@ -1,8 +1,6 @@
 from zoneinfo import ZoneInfo
 
 LOCAL_TIMEZONE = ZoneInfo("Asia/Ho_Chi_Minh")
-API_LAG_DAYS = 7
-COLLECTION_WINDOW_DAYS = 7
 
 BASE_URL = "https://archive-api.open-meteo.com/v1/archive"
 HOURLY_VARIABLES = [

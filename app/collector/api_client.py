@@ -23,7 +23,7 @@ class OpenMeteoClient:
             "end_date": end_date.isoformat(),
             "hourly": ",".join(HOURLY_VARIABLES),
             "models": self.model,
-            "timezone": "UTC",
+            "timezone": "Asia/Ho_Chi_Minh",
             "temperature_unit": "celsius",
             "wind_speed_unit": "ms",
             "precipitation_unit": "mm",

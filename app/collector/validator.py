@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from math import isfinite
 from typing import Any
-from app.utils.constant import HOURLY_VARIABLES
+from app.utils.constant import HOURLY_VARIABLES, LOCAL_TIMEZONE
 
 
 class WeatherDataValidator:
@@ -23,10 +23,11 @@ class WeatherDataValidator:
             # Support Z suffixes, explicit offsets, and timestamps without a timezone.
             parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
 
-            # The API is called with timezone=UTC.
+            # Open-Meteo returns local timestamps when timezone=Asia/Ho_Chi_Minh.
             if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=timezone.utc)
+                parsed = parsed.replace(tzinfo=LOCAL_TIMEZONE)
 
+            # Normalize all timestamps to UTC before storing in PostgreSQL.
             return parsed.astimezone(timezone.utc)
 
         except ValueError as error:
