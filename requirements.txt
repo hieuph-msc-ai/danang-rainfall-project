@@ -1,0 +1,6 @@
+SQLAlchemy>=2.0,<3.0
+psycopg[binary]>=3.2
+python-dotenv>=1.0
+requests>=2.32
+pandas>=2.2
+APScheduler>=3.10,<4.0
