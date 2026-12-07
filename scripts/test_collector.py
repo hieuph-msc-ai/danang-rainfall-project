@@ -1,4 +1,5 @@
 """Script kiểm thử Collector thu thập dữ liệu thời tiết từ Open-Meteo và lưu vào PostgreSQL."""
+
 from datetime import date, datetime, timezone
 from app.collector.api_client import OpenMeteoClient
 from app.collector.collector import WeatherCollector
@@ -28,39 +29,26 @@ def test_collector():
         start_date = date(2025, 1, 1)
         end_date = date(2025, 1, 7)
 
-        start_datetime = datetime(
-            2025, 1, 1, 0, 0,
-            tzinfo=timezone.utc
-        )
+        start_datetime = datetime(2025, 1, 1, 0, 0, tzinfo=timezone.utc)
 
-        end_datetime = datetime(
-            2025, 1, 7, 23, 0,
-            tzinfo=timezone.utc
-        )
+        end_datetime = datetime(2025, 1, 7, 23, 0, tzinfo=timezone.utc)
 
         print("========== COLLECTOR TEST ==========")
         print(f"Location: {location.name}")
 
         # 3. Khởi tạo Collector
-        collector = WeatherCollector(
-            db=db,
-            client=client
-        )
+        collector = WeatherCollector(db=db, client=client)
 
         # 4. Thu thập dữ liệu
         result = collector.collect_location(
-            location=location,
-            start_date=start_date,
-            end_date=end_date
+            location=location, start_date=start_date, end_date=end_date
         )
 
         # 5. Kiểm tra dữ liệu trong PostgreSQL
         repository = WeatherRepository(db)
 
         total_records = repository.count_by_date_range(
-            location_id=location.id,
-            start_date=start_datetime,
-            end_date=end_datetime
+            location_id=location.id, start_date=start_datetime, end_date=end_datetime
         )
 
         print("\n========== DATABASE REPORT ==========")

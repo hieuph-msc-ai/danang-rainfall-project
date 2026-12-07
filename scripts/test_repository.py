@@ -1,4 +1,5 @@
 """Script kiểm tra repository WeatherRepository."""
+
 from datetime import date
 from app.collector.api_client import OpenMeteoClient
 from app.collector.validator import WeatherDataValidator
@@ -35,14 +36,12 @@ def test_repository():
             latitude=location.latitude,
             longitude=location.longitude,
             start_date=start_date,
-            end_date=end_date
+            end_date=end_date,
         )
 
         # 3. Validate dữ liệu
         records = WeatherDataValidator.validate_and_transform(
-            api_response=api_response,
-            location_id=location.id,
-            model=client.model
+            api_response=api_response, location_id=location.id, model=client.model
         )
 
         print(f"\nValidated records: {len(records)}")
@@ -67,18 +66,17 @@ def test_repository():
         print(f"Total records in database: {total}")
 
         # 6. Kiểm tra một số bản ghi
-        saved_records = repository.get_by_location(
-            location_id=location.id,
-            limit=5
-        )
+        saved_records = repository.get_by_location(location_id=location.id, limit=5)
 
         print("\nLatest 5 records:")
 
         for record in saved_records:
             print(
                 record.datetime,
-                "| Rain:", record.rain,
-                "| Temperature:", record.temperature_2m
+                "| Rain:",
+                record.rain,
+                "| Temperature:",
+                record.temperature_2m,
             )
 
         print("\nREPOSITORY TEST PASSED")

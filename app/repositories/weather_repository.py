@@ -1,28 +1,19 @@
 """Repository quản lý thao tác truy vấn dữ liệu thời tiết."""
+
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 from app.database.models import WeatherData
+from app.utils.constant import HOURLY_VARIABLES
+
 
 class WeatherRepository:
     """define WeatherRepository"""
-    UPDATE_FIELDS = [
-        "temperature_2m",
-        "relative_humidity_2m",
-        "precipitation",
-        "rain",
-        "wind_speed_10m",
-        "wind_direction_10m",
-        "surface_pressure",
-        "cloud_cover",
-    ]
 
     def __init__(self, db: Session):
         self.db = db
 
     def upsert_weather_records(
-        self,
-        records: list[dict],
-        batch_size: int = 1000
+        self, records: list[dict], batch_size: int = 1000
     ) -> int:
         """Insert hoặc update dữ liệu thời tiết."""
 
@@ -35,13 +26,12 @@ class WeatherRepository:
         total_processed = 0
 
         for start in range(0, len(records), batch_size):
-            batch = records[start:start + batch_size]
+            batch = records[start : start + batch_size]
 
             stmt = insert(WeatherData).values(batch)
 
             update_values = {
-                field: getattr(stmt.excluded, field)
-                for field in self.UPDATE_FIELDS
+                field: getattr(stmt.excluded, field) for field in HOURLY_VARIABLES
             }
 
             stmt = stmt.on_conflict_do_update(
@@ -50,7 +40,7 @@ class WeatherRepository:
                     WeatherData.datetime,
                     WeatherData.model,
                 ],
-                set_=update_values
+                set_=update_values,
             )
 
             result = self.db.execute(stmt)
@@ -67,11 +57,7 @@ class WeatherRepository:
             .count()
         )
 
-    def get_by_location(
-        self,
-        location_id: int,
-        limit: int = 100
-    ) -> list[WeatherData]:
+    def get_by_location(self, location_id: int, limit: int = 100) -> list[WeatherData]:
         """Lấy dữ liệu mới nhất của một location."""
 
         return (
@@ -83,10 +69,7 @@ class WeatherRepository:
         )
 
     def get_by_date_range(
-        self,
-        location_id: int,
-        start_date,
-        end_date
+        self, location_id: int, start_date, end_date
     ) -> list[WeatherData]:
         """Lấy dữ liệu trong khoảng thời gian."""
 
@@ -95,18 +78,13 @@ class WeatherRepository:
             .filter(
                 WeatherData.location_id == location_id,
                 WeatherData.datetime >= start_date,
-                WeatherData.datetime <= end_date
+                WeatherData.datetime <= end_date,
             )
             .order_by(WeatherData.datetime.asc())
             .all()
         )
 
-    def count_by_date_range(
-        self,
-        location_id: int,
-        start_date,
-        end_date
-    ) -> int:
+    def count_by_date_range(self, location_id: int, start_date, end_date) -> int:
         """Đếm số bản ghi trong khoảng thời gian."""
 
         return (
@@ -114,7 +92,7 @@ class WeatherRepository:
             .filter(
                 WeatherData.location_id == location_id,
                 WeatherData.datetime >= start_date,
-                WeatherData.datetime <= end_date
+                WeatherData.datetime <= end_date,
             )
             .count()
         )

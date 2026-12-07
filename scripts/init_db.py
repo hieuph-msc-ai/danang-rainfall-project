@@ -1,6 +1,8 @@
 """Init database"""
+
 from sqlalchemy import text
 from app.database.connection import Base, engine
+
 
 def init_database():
     """Initialize the database and create tables."""
@@ -9,9 +11,7 @@ def init_database():
 
     # Test connection
     with engine.connect() as connection:
-        result = connection.execute(
-            text("SELECT version()")
-        )
+        result = connection.execute(text("SELECT version()"))
 
         print("Connected successfully!")
         print(result.scalar())
