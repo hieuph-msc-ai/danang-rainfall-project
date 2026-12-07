@@ -2,7 +2,14 @@
 .venv/
 __pycache__/
 *.py[cod]
-.pytest_cache/
 .idea/
 .vscode/
+
+# Python cache
+.pytest_cache/
 .ruff_cache/
+
+# Analysis outputs
+analysis/outputs/
+
+README.MD
