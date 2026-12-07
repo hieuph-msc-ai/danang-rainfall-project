@@ -1,0 +1,49 @@
+"""Load weather data from PostgreSQL for EDA."""
+
+import pandas as pd
+from sqlalchemy import text
+from app.database.connection import engine
+from app.utils.constant import WEATHER_MODEL
+
+
+def load_weather_data() -> pd.DataFrame:
+    """Load all available weather data from PostgreSQL."""
+
+    query = text("""
+        SELECT
+            w.id,
+            w.location_id,
+            l.name AS location_name,
+            w.datetime,
+            w.temperature_2m,
+            w.relative_humidity_2m,
+            w.precipitation,
+            w.rain,
+            w.wind_speed_10m,
+            w.wind_direction_10m,
+            w.surface_pressure,
+            w.cloud_cover,
+            w.model
+        FROM weather_data w
+        JOIN locations l
+            ON l.id = w.location_id
+        WHERE w.model = :model
+        ORDER BY w.location_id, w.datetime
+    """)
+
+    with engine.connect() as connection:
+        df = pd.read_sql(
+            query,
+            connection,
+            params={"model": WEATHER_MODEL},
+        )
+
+    if df.empty:
+        raise ValueError("No weather data found in database.")
+
+    df["datetime"] = pd.to_datetime(
+        df["datetime"],
+        utc=True,
+    ).dt.tz_convert("Asia/Ho_Chi_Minh")
+
+    return df
