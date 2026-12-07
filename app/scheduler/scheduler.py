@@ -2,28 +2,29 @@
 
 import argparse
 import logging
-from zoneinfo import ZoneInfo
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
 from app.scheduler.jobs import run_daily_collection
 from app.utils.constant import LOCAL_TIMEZONE as TIMEZONE
 
+
 logging.basicConfig(
     level=logging.INFO,
-    format=("%(asctime)s | %(levelname)s | %(name)s | %(message)s"),
-    datefmt="%Y-%m-%d %H:%M:%S",
+    format="%(asctime)s - %(levelname)s - %(message)s",
 )
 
-logger = logging.getLogger(__name__)
 
-
-def create_scheduler() -> BlockingScheduler:
+def create_scheduler():
     """Create a scheduler for daily weather collection jobs."""
     scheduler = BlockingScheduler(timezone=TIMEZONE)
 
     scheduler.add_job(
         func=run_daily_collection,
-        trigger=CronTrigger(hour=8, minute=0, timezone=TIMEZONE),
+        trigger=CronTrigger(
+            hour=8,
+            minute=17,
+            timezone=TIMEZONE,
+        ),
         id="daily_weather_collection",
         name="Daily Weather Collection",
         max_instances=1,
@@ -40,30 +41,22 @@ def main():
     parser = argparse.ArgumentParser()
 
     parser.add_argument(
-        "--run-once", action="store_true", help="Chạy job một lần để kiểm thử"
+        "--run-once",
+        action="store_true",
+        help="Run collection immediately and exit",
     )
 
     args = parser.parse_args()
 
     if args.run_once:
-        logger.info("Running collection job once...")
+        logging.info("Running weather collection once...")
         run_daily_collection()
         return
 
     scheduler = create_scheduler()
 
-    logger.info(
-        "Weather Scheduler started. Next execution: every day at 08:00 Asia/Ho_Chi_Minh"
-    )
-
-    try:
-        scheduler.start()
-
-    except (KeyboardInterrupt, SystemExit):
-        logger.info("Weather Scheduler stopped.")
-
-        if scheduler.running:
-            scheduler.shutdown()
+    logging.info("Starting daily weather scheduler...")
+    scheduler.start()
 
 
 if __name__ == "__main__":
