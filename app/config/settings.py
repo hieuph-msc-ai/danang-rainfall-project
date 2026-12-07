@@ -1,11 +1,11 @@
-"""Module chứa các thiết lập cấu hình của ứng dụng, bao gồm các biến môi trường và các hằng số cần thiết."""
+"""Application settings, including environment variables and required constants."""
 
 import os
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-# Load .env ở thư mục gốc project
+# Load .env from the project root directory
 BASE_DIR = Path(__file__).resolve().parents[2]
 
 load_dotenv(BASE_DIR / ".env")

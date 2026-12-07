@@ -1,4 +1,4 @@
-"""Module chứa các mô hình cơ sở dữ liệu sử dụng SQLAlchemy ORM."""
+"""Database models implemented with SQLAlchemy ORM."""
 
 from sqlalchemy import (
     Column,
@@ -20,7 +20,7 @@ from app.database.connection import Base
 
 
 class Location(Base):
-    """Model đại diện cho một location trong cơ sở dữ liệu."""
+    """Model representing a location in the database."""
 
     __tablename__ = "locations"
 
@@ -45,7 +45,7 @@ class Location(Base):
 
 
 class WeatherData(Base):
-    """Model đại diện cho dữ liệu thời tiết hàng giờ cho một location."""
+    """Model representing hourly weather data for a location."""
 
     __tablename__ = "weather_data"
 
@@ -95,7 +95,7 @@ class WeatherData(Base):
 
 
 class DataCollectionLog(Base):
-    """Model đại diện cho log của quá trình thu thập dữ liệu thời tiết."""
+    """Model representing a weather data collection log."""
 
     __tablename__ = "data_collection_logs"
 

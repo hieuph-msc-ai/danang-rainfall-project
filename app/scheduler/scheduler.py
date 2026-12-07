@@ -1,4 +1,4 @@
-"""Scheduler để chạy job thu thập dữ liệu thời tiết hằng ngày từ Open-Meteo và lưu vào PostgreSQL."""
+"""Scheduler for daily Open-Meteo weather collection jobs stored in PostgreSQL."""
 
 import argparse
 import logging
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 def create_scheduler() -> BlockingScheduler:
-    """Tạo scheduler để chạy job thu thập dữ liệu thời tiết hằng ngày."""
+    """Create a scheduler for daily weather collection jobs."""
     scheduler = BlockingScheduler(timezone=TIMEZONE)
 
     scheduler.add_job(
@@ -36,7 +36,7 @@ def create_scheduler() -> BlockingScheduler:
 
 
 def main():
-    """Chạy scheduler để thu thập dữ liệu thời tiết hằng ngày."""
+    """Run the scheduler for daily weather data collection."""
     parser = argparse.ArgumentParser()
 
     parser.add_argument(

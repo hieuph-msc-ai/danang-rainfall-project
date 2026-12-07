@@ -1,4 +1,4 @@
-"""Script kiểm thử Collector thu thập dữ liệu thời tiết từ Open-Meteo và lưu vào PostgreSQL."""
+"""Test the collector that fetches weather data from Open-Meteo and stores it in PostgreSQL."""
 
 from datetime import date, datetime, timezone
 from app.collector.api_client import OpenMeteoClient
@@ -9,12 +9,12 @@ from app.repositories.weather_repository import WeatherRepository
 
 
 def test_collector():
-    """Kiểm thử Collector thu thập dữ liệu thời tiết từ Open-Meteo và lưu vào PostgreSQL."""
+    """Test the collector that fetches weather data from Open-Meteo and stores it in PostgreSQL."""
     db = session_local()
     client = OpenMeteoClient()
 
     try:
-        # 1. Lấy một location
+        # 1. Get a location
         location = (
             db.query(Location)
             .filter(Location.is_active.is_(True))
@@ -25,7 +25,7 @@ def test_collector():
         if not location:
             raise ValueError("Không tìm thấy location")
 
-        # 2. Chọn khoảng thời gian kiểm thử cố định
+        # 2. Choose a fixed test date range
         start_date = date(2025, 1, 1)
         end_date = date(2025, 1, 7)
 
@@ -36,15 +36,15 @@ def test_collector():
         print("========== COLLECTOR TEST ==========")
         print(f"Location: {location.name}")
 
-        # 3. Khởi tạo Collector
+        # 3. Initialize the collector
         collector = WeatherCollector(db=db, client=client)
 
-        # 4. Thu thập dữ liệu
+        # 4. Collect data
         result = collector.collect_location(
             location=location, start_date=start_date, end_date=end_date
         )
 
-        # 5. Kiểm tra dữ liệu trong PostgreSQL
+        # 5. Check the data in PostgreSQL
         repository = WeatherRepository(db)
 
         total_records = repository.count_by_date_range(

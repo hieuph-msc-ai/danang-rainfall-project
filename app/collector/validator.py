@@ -1,4 +1,4 @@
-"""Validator cho dữ liệu thời tiết."""
+"""Validator for weather data."""
 
 from datetime import datetime, timezone
 from math import isfinite
@@ -8,22 +8,22 @@ from app.utils.constant import HOURLY_VARIABLES
 
 class WeatherDataValidator:
     """
-    Kiểm tra và chuẩn hóa dữ liệu thời tiết trả về từ Open-Meteo.
-    Không thực hiện thao tác lưu database.
+    Validate and normalize weather data returned by Open-Meteo.
+    Does not perform database writes.
     """
 
     @staticmethod
     def _parse_datetime(value: Any) -> datetime:
-        """Chuyển timestamp API thành datetime có timezone UTC."""
+        """Convert an API timestamp to a UTC-aware datetime."""
 
         if not isinstance(value, str):
             raise ValueError(f"Timestamp không hợp lệ: {value}")
 
         try:
-            # Hỗ trợ cả dạng có Z, có offset và dạng không có timezone.
+            # Support Z suffixes, explicit offsets, and timestamps without a timezone.
             parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
 
-            # API được gọi với timezone=UTC.
+            # The API is called with timezone=UTC.
             if parsed.tzinfo is None:
                 parsed = parsed.replace(tzinfo=timezone.utc)
 
@@ -37,10 +37,10 @@ class WeatherDataValidator:
     @staticmethod
     def _parse_numeric(value: Any, variable: str, timestamp: str):
         """
-        Chuyển giá trị thời tiết thành số thực.
+        Convert a weather value to a float.
 
-        None/NaN được giữ thành None để lưu SQL NULL.
-        Giá trị không phải số hoặc vô hạn sẽ báo lỗi.
+        Preserve None/NaN as None so they can be stored as SQL NULL.
+        Raise an error for non-numeric or infinite values.
         """
 
         if value is None:
@@ -53,7 +53,7 @@ class WeatherDataValidator:
 
         value = float(value)
 
-        if value != value:  # Kiểm tra NaN
+        if value != value:  # Check for NaN
             return None
 
         if not isfinite(value):
@@ -68,11 +68,11 @@ class WeatherDataValidator:
         cls, api_response: dict, location_id: int, model: str
     ) -> list[dict]:
         """
-        Kiểm tra response API và chuyển thành danh sách records
-        có cấu trúc tương thích với bảng weather_data.
+        Validate the API response and convert it to a list of records
+        compatible with the weather_data table.
         """
 
-        # 1. Kiểm tra cấu trúc response
+        # 1. Validate the response structure
         if not isinstance(api_response, dict):
             raise ValueError("API response phải là dictionary")
 
@@ -84,13 +84,13 @@ class WeatherDataValidator:
         if not isinstance(hourly, dict):
             raise ValueError("API response không có dữ liệu hourly")
 
-        # 2. Kiểm tra trường thời gian
+        # 2. Validate the time field
         timestamps = hourly.get("time")
 
         if not isinstance(timestamps, list) or not timestamps:
             raise ValueError("Không có dữ liệu hourly.time")
 
-        # 3. Kiểm tra các biến thời tiết
+        # 3. Validate the weather variables
         for variable in HOURLY_VARIABLES:
             if variable not in hourly:
                 raise ValueError(f"API response thiếu biến thời tiết: {variable}")
@@ -101,7 +101,7 @@ class WeatherDataValidator:
             if len(hourly[variable]) != len(timestamps):
                 raise ValueError(f"Số lượng dữ liệu {variable} không khớp với time")
 
-        # 4. Chuyển đổi và kiểm tra timestamp
+        # 4. Convert and validate timestamps
         parsed_timestamps = [cls._parse_datetime(value) for value in timestamps]
 
         if len(set(parsed_timestamps)) != len(parsed_timestamps):
@@ -110,7 +110,7 @@ class WeatherDataValidator:
         if parsed_timestamps != sorted(parsed_timestamps):
             raise ValueError("Timestamp không theo thứ tự tăng dần")
 
-        # 5. Chuẩn hóa thành records
+        # 5. Normalize into records
         records = []
 
         for index, timestamp in enumerate(parsed_timestamps):

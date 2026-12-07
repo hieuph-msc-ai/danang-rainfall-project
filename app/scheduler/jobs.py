@@ -1,4 +1,4 @@
-"""Job thu thập dữ liệu thời tiết hằng ngày từ Open-Meteo và lưu vào PostgreSQL."""
+"""Daily job for collecting weather data from Open-Meteo and storing it in PostgreSQL."""
 
 import logging
 from datetime import date, datetime, timedelta, timezone
@@ -23,7 +23,7 @@ def save_collection_log(
     records_fetched: int,
     error_message: str | None = None,
 ):
-    """Lưu lịch sử một lần thu thập dữ liệu."""
+    """Save the history for one data collection run."""
 
     log = DataCollectionLog(
         location_id=location.id,
@@ -44,26 +44,26 @@ def save_collection_log(
 
 def run_daily_collection():
     """
-    Job thu thập dữ liệu thời tiết hằng ngày.
+    Daily weather data collection job.
 
-    Thu thập 7 ngày gần nhất, kết thúc trước hiện tại
-    7 ngày để hạn chế ảnh hưởng của độ trễ API.
+    Collect the most recent 7 days, ending before the current date.
+    The 7-day window helps limit the impact of API delays.
     """
 
     db = session_local()
     client = OpenMeteoClient()
 
     try:
-        # 1. Xác định khoảng thời gian
+        # 1. Determine the date range
         today = datetime.now(LOCAL_TIMEZONE).date()
 
-        # Chỉ lấy dữ liệu ngày hôm trước
+        # Fetch data for the previous day only
         start_date = today - timedelta(days=1)
         end_date = start_date
 
         logger.info("Starting daily collection: %s -> %s", start_date, end_date)
 
-        # 2. Lấy danh sách location
+        # 2. Get the list of locations
         locations = (
             db.query(Location)
             .filter(Location.is_active.is_(True))
@@ -74,14 +74,14 @@ def run_daily_collection():
         if not locations:
             raise ValueError("No active locations found")
 
-        # 3. Khởi tạo Collector
+        # 3. Initialize the collector
         collector = WeatherCollector(db=db, client=client)
 
         success_count = 0
         failed_count = 0
         total_records = 0
 
-        # 4. Thu thập từng location
+        # 4. Collect data for each location
         for location in locations:
             started_at = datetime.now(timezone.utc)
 
@@ -95,7 +95,7 @@ def run_daily_collection():
                 if records_fetched == 0:
                     raise ValueError("API returned zero weather records")
 
-                # Ghi log thành công
+                # Record success
                 save_collection_log(
                     db=db,
                     location=location,
@@ -119,7 +119,7 @@ def run_daily_collection():
 
                 logger.exception("FAILED | location=%s", location.name)
 
-                # Ghi log thất bại
+                # Record failure
                 try:
                     save_collection_log(
                         db=db,
@@ -138,7 +138,7 @@ def run_daily_collection():
 
                 failed_count += 1
 
-        # 5. Tổng kết
+        # 5. Print the summary
         logger.info(
             "DAILY COLLECTION COMPLETED | success=%s | failed=%s | records=%s",
             success_count,
