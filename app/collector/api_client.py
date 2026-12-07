@@ -1,20 +1,8 @@
 """Client để gọi API từ Open-Meteo."""
+
 from datetime import date
 import requests
-
-
-BASE_URL = "https://archive-api.open-meteo.com/v1/archive"
-
-HOURLY_VARIABLES = [
-    "temperature_2m",
-    "relative_humidity_2m",
-    "precipitation",
-    "rain",
-    "wind_speed_10m",
-    "wind_direction_10m",
-    "surface_pressure",
-    "cloud_cover"
-]
+from app.utils.constant import HOURLY_VARIABLES, BASE_URL
 
 
 class OpenMeteoClient:
@@ -25,11 +13,7 @@ class OpenMeteoClient:
         self.session = requests.Session()
 
     def get_hourly_weather(
-        self,
-        latitude: float,
-        longitude: float,
-        start_date: date,
-        end_date: date
+        self, latitude: float, longitude: float, start_date: date, end_date: date
     ):
         """Lấy dữ liệu thời tiết hàng giờ từ Open-Meteo API."""
         params = {
@@ -43,14 +27,10 @@ class OpenMeteoClient:
             "temperature_unit": "celsius",
             "wind_speed_unit": "ms",
             "precipitation_unit": "mm",
-            "cell_selection": "land"
+            "cell_selection": "land",
         }
 
-        response = self.session.get(
-            BASE_URL,
-            params=params,
-            timeout=120
-        )
+        response = self.session.get(BASE_URL, params=params, timeout=120)
 
         response.raise_for_status()
 

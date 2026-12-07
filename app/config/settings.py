@@ -1,4 +1,5 @@
 """Module chứa các thiết lập cấu hình của ứng dụng, bao gồm các biến môi trường và các hằng số cần thiết."""
+
 import os
 from pathlib import Path
 

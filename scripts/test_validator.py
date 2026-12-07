@@ -1,4 +1,5 @@
 """Script kiểm tra validator WeatherDataValidator."""
+
 from datetime import datetime, timedelta, timezone
 from app.collector.api_client import OpenMeteoClient
 from app.collector.validator import WeatherDataValidator
@@ -35,14 +36,12 @@ def test_validator():
             latitude=location.latitude,
             longitude=location.longitude,
             start_date=start_date,
-            end_date=end_date
+            end_date=end_date,
         )
 
         # Kiểm tra và chuẩn hóa dữ liệu
         records = WeatherDataValidator.validate_and_transform(
-            api_response=api_response,
-            location_id=location.id,
-            model=client.model
+            api_response=api_response, location_id=location.id, model=client.model
         )
 
         # Thống kê kết quả
@@ -68,9 +67,7 @@ def test_validator():
             "surface_pressure",
             "cloud_cover",
         ]:
-            missing_count = sum(
-                record[variable] is None for record in records
-            )
+            missing_count = sum(record[variable] is None for record in records)
 
             print(f"{variable}: {missing_count}")
 

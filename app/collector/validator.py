@@ -1,19 +1,10 @@
-""" Validator cho dữ liệu thời tiết."""
+"""Validator cho dữ liệu thời tiết."""
+
 from datetime import datetime, timezone
 from math import isfinite
 from typing import Any
+from app.utils.constant import HOURLY_VARIABLES
 
-# Các biến thời tiết cần thu thập từ Open-Meteo
-HOURLY_VARIABLES = [
-    "temperature_2m",
-    "relative_humidity_2m",
-    "precipitation",
-    "rain",
-    "wind_speed_10m",
-    "wind_direction_10m",
-    "surface_pressure",
-    "cloud_cover",
-]
 
 class WeatherDataValidator:
     """
@@ -57,8 +48,7 @@ class WeatherDataValidator:
 
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(
-                f"Giá trị không hợp lệ: {variable}={value}, "
-                f"timestamp={timestamp}"
+                f"Giá trị không hợp lệ: {variable}={value}, timestamp={timestamp}"
             )
 
         value = float(value)
@@ -68,18 +58,14 @@ class WeatherDataValidator:
 
         if not isfinite(value):
             raise ValueError(
-                f"Giá trị vô hạn: {variable}={value}, "
-                f"timestamp={timestamp}"
+                f"Giá trị vô hạn: {variable}={value}, timestamp={timestamp}"
             )
 
         return value
 
     @classmethod
     def validate_and_transform(
-        cls,
-        api_response: dict,
-        location_id: int,
-        model: str
+        cls, api_response: dict, location_id: int, model: str
     ) -> list[dict]:
         """
         Kiểm tra response API và chuyển thành danh sách records
@@ -91,9 +77,7 @@ class WeatherDataValidator:
             raise ValueError("API response phải là dictionary")
 
         if api_response.get("error"):
-            raise ValueError(
-                f"Open-Meteo API error: {api_response.get('reason')}"
-            )
+            raise ValueError(f"Open-Meteo API error: {api_response.get('reason')}")
 
         hourly = api_response.get("hourly")
 
@@ -109,24 +93,16 @@ class WeatherDataValidator:
         # 3. Kiểm tra các biến thời tiết
         for variable in HOURLY_VARIABLES:
             if variable not in hourly:
-                raise ValueError(
-                    f"API response thiếu biến thời tiết: {variable}"
-                )
+                raise ValueError(f"API response thiếu biến thời tiết: {variable}")
 
             if not isinstance(hourly[variable], list):
-                raise ValueError(
-                    f"Dữ liệu {variable} không phải danh sách"
-                )
+                raise ValueError(f"Dữ liệu {variable} không phải danh sách")
 
             if len(hourly[variable]) != len(timestamps):
-                raise ValueError(
-                    f"Số lượng dữ liệu {variable} không khớp với time"
-                )
+                raise ValueError(f"Số lượng dữ liệu {variable} không khớp với time")
 
         # 4. Chuyển đổi và kiểm tra timestamp
-        parsed_timestamps = [
-            cls._parse_datetime(value) for value in timestamps
-        ]
+        parsed_timestamps = [cls._parse_datetime(value) for value in timestamps]
 
         if len(set(parsed_timestamps)) != len(parsed_timestamps):
             raise ValueError("Phát hiện timestamp bị trùng lặp")
@@ -146,9 +122,7 @@ class WeatherDataValidator:
 
             for variable in HOURLY_VARIABLES:
                 record[variable] = cls._parse_numeric(
-                    hourly[variable][index],
-                    variable,
-                    timestamps[index]
+                    hourly[variable][index], variable, timestamps[index]
                 )
 
             records.append(record)

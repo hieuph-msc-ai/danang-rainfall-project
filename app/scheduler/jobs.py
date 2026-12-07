@@ -1,4 +1,5 @@
 """Job thu thập dữ liệu thời tiết hằng ngày từ Open-Meteo và lưu vào PostgreSQL."""
+
 import logging
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -6,12 +7,10 @@ from app.collector.api_client import OpenMeteoClient
 from app.collector.collector import WeatherCollector
 from app.database.connection import session_local
 from app.database.models import Location, DataCollectionLog
+from app.utils.constant import LOCAL_TIMEZONE
 
 logger = logging.getLogger(__name__)
 
-LOCAL_TIMEZONE = ZoneInfo("Asia/Ho_Chi_Minh")
-API_LAG_DAYS = 7
-COLLECTION_WINDOW_DAYS = 7
 
 def save_collection_log(
     db,
@@ -22,7 +21,7 @@ def save_collection_log(
     started_at: datetime,
     status: str,
     records_fetched: int,
-    error_message: str | None = None
+    error_message: str | None = None,
 ):
     """Lưu lịch sử một lần thu thập dữ liệu."""
 
@@ -36,7 +35,7 @@ def save_collection_log(
         completed_at=datetime.now(timezone.utc),
         status=status,
         records_fetched=records_fetched,
-        error_message=error_message
+        error_message=error_message,
     )
 
     db.add(log)
@@ -62,11 +61,7 @@ def run_daily_collection():
         start_date = today - timedelta(days=1)
         end_date = start_date
 
-        logger.info(
-            "Starting daily collection: %s -> %s",
-            start_date,
-            end_date
-        )
+        logger.info("Starting daily collection: %s -> %s", start_date, end_date)
 
         # 2. Lấy danh sách location
         locations = (
@@ -77,15 +72,10 @@ def run_daily_collection():
         )
 
         if not locations:
-            raise ValueError(
-                "No active locations found"
-            )
+            raise ValueError("No active locations found")
 
         # 3. Khởi tạo Collector
-        collector = WeatherCollector(
-            db=db,
-            client=client
-        )
+        collector = WeatherCollector(db=db, client=client)
 
         success_count = 0
         failed_count = 0
@@ -97,17 +87,13 @@ def run_daily_collection():
 
             try:
                 result = collector.collect_location(
-                    location=location,
-                    start_date=start_date,
-                    end_date=end_date
+                    location=location, start_date=start_date, end_date=end_date
                 )
 
                 records_fetched = result["records_fetched"]
 
                 if records_fetched == 0:
-                    raise ValueError(
-                        "API returned zero weather records"
-                    )
+                    raise ValueError("API returned zero weather records")
 
                 # Ghi log thành công
                 save_collection_log(
@@ -118,27 +104,20 @@ def run_daily_collection():
                     end_date=end_date,
                     started_at=started_at,
                     status="SUCCESS",
-                    records_fetched=records_fetched
+                    records_fetched=records_fetched,
                 )
 
                 success_count += 1
                 total_records += records_fetched
 
-                logger.info(
-                    "SUCCESS | %s | records=%s",
-                    location.name,
-                    records_fetched
-                )
+                logger.info("SUCCESS | %s | records=%s", location.name, records_fetched)
 
             except Exception as error:
                 db.rollback()
 
                 error_message = str(error)
 
-                logger.exception(
-                    "FAILED | location=%s",
-                    location.name
-                )
+                logger.exception("FAILED | location=%s", location.name)
 
                 # Ghi log thất bại
                 try:
@@ -151,24 +130,20 @@ def run_daily_collection():
                         started_at=started_at,
                         status="FAILED",
                         records_fetched=0,
-                        error_message=error_message
+                        error_message=error_message,
                     )
                 except Exception:
                     db.rollback()
-                    logger.exception(
-                        "Cannot save failure log for %s",
-                        location.name
-                    )
+                    logger.exception("Cannot save failure log for %s", location.name)
 
                 failed_count += 1
 
         # 5. Tổng kết
         logger.info(
-            "DAILY COLLECTION COMPLETED | "
-            "success=%s | failed=%s | records=%s",
+            "DAILY COLLECTION COMPLETED | success=%s | failed=%s | records=%s",
             success_count,
             failed_count,
-            total_records
+            total_records,
         )
 
     finally:

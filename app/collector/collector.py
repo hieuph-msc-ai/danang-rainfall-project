@@ -1,4 +1,5 @@
 """Module điều phối quá trình thu thập dữ liệu thời tiết từ Open-Meteo và lưu vào PostgreSQL."""
+
 from datetime import date
 from sqlalchemy.orm import Session
 from app.collector.api_client import OpenMeteoClient
@@ -13,20 +14,13 @@ class WeatherCollector:
     từ Open-Meteo và lưu vào PostgreSQL.
     """
 
-    def __init__(
-        self,
-        db: Session,
-        client: OpenMeteoClient | None = None
-    ):
+    def __init__(self, db: Session, client: OpenMeteoClient | None = None):
         self.db = db
         self.client = client or OpenMeteoClient()
         self.repository = WeatherRepository(db)
 
     def collect_location(
-        self,
-        location: Location,
-        start_date: date,
-        end_date: date
+        self, location: Location, start_date: date, end_date: date
     ) -> dict:
         """
         Thu thập dữ liệu cho một location trong khoảng ngày chỉ định.
@@ -44,7 +38,7 @@ class WeatherCollector:
                 latitude=location.latitude,
                 longitude=location.longitude,
                 start_date=start_date,
-                end_date=end_date
+                end_date=end_date,
             )
 
             # 2. Cập nhật tọa độ grid nếu API trả về
@@ -55,7 +49,7 @@ class WeatherCollector:
             records = WeatherDataValidator.validate_and_transform(
                 api_response=api_response,
                 location_id=location.id,
-                model=self.client.model
+                model=self.client.model,
             )
 
             # 4. UPSERT vào PostgreSQL
@@ -70,7 +64,7 @@ class WeatherCollector:
                 "records_fetched": len(records),
                 "records_processed": processed,
                 "status": "SUCCESS",
-                "error": None
+                "error": None,
             }
 
             print(f"Fetched: {len(records)}")
@@ -83,11 +77,7 @@ class WeatherCollector:
             self.db.rollback()
             raise
 
-    def collect_all_locations(
-        self,
-        start_date: date,
-        end_date: date
-    ) -> list[dict]:
+    def collect_all_locations(self, start_date: date, end_date: date) -> list[dict]:
         """
         Thu thập dữ liệu cho tất cả location đang hoạt động.
         Mỗi location được xử lý trong transaction riêng.
@@ -108,9 +98,7 @@ class WeatherCollector:
         for location in locations:
             try:
                 result = self.collect_location(
-                    location=location,
-                    start_date=start_date,
-                    end_date=end_date
+                    location=location, start_date=start_date, end_date=end_date
                 )
 
             except Exception as error:
@@ -120,7 +108,7 @@ class WeatherCollector:
                     "records_fetched": 0,
                     "records_processed": 0,
                     "status": "FAILED",
-                    "error": str(error)
+                    "error": str(error),
                 }
 
                 print(f"FAILED: {location.name}")

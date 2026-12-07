@@ -1,5 +1,5 @@
-
 """Script backfill dữ liệu thời tiết từ Open-Meteo Archive API vào PostgreSQL."""
+
 import argparse
 import calendar
 from datetime import date, datetime, timedelta, timezone
@@ -19,10 +19,7 @@ def parse_date(value: str) -> date:
         ) from error
 
 
-def generate_month_ranges(
-    start_date: date,
-    end_date: date
-) -> list[tuple[date, date]]:
+def generate_month_ranges(start_date: date, end_date: date) -> list[tuple[date, date]]:
     """
     Chia khoảng thời gian thành các khoảng theo tháng.
     Ngày đầu và cuối được tính inclusive.
@@ -35,16 +32,9 @@ def generate_month_ranges(
     current = start_date
 
     while current <= end_date:
-        last_day = calendar.monthrange(
-            current.year,
-            current.month
-        )[1]
+        last_day = calendar.monthrange(current.year, current.month)[1]
 
-        month_end = date(
-            current.year,
-            current.month,
-            last_day
-        )
+        month_end = date(current.year, current.month, last_day)
 
         chunk_end = min(month_end, end_date)
 
@@ -70,9 +60,7 @@ def has_weather_data(api_response: dict) -> bool:
 
 
 def find_latest_available_date(
-    client: OpenMeteoClient,
-    location: Location,
-    max_lookback_days: int = 30
+    client: OpenMeteoClient, location: Location, max_lookback_days: int = 30
 ) -> date:
     """
     Tìm ngày gần nhất mà Open-Meteo Archive API có dữ liệu.
@@ -90,19 +78,15 @@ def find_latest_available_date(
                 latitude=location.latitude,
                 longitude=location.longitude,
                 start_date=candidate,
-                end_date=candidate
+                end_date=candidate,
             )
 
             if has_weather_data(response):
-                print(
-                    f"Latest available date found: {candidate}"
-                )
+                print(f"Latest available date found: {candidate}")
                 return candidate
 
         except Exception as error:
-            print(
-                f"Cannot check {candidate}: {error}"
-            )
+            print(f"Cannot check {candidate}: {error}")
 
     raise RuntimeError(
         "Không tìm thấy ngày có dữ liệu trong "
@@ -120,7 +104,7 @@ def save_collection_log(
     started_at: datetime,
     status: str,
     records_fetched: int,
-    error_message: str | None = None
+    error_message: str | None = None,
 ):
     """Lưu kết quả một lần thu thập vào data_collection_logs."""
 
@@ -134,7 +118,7 @@ def save_collection_log(
         completed_at=datetime.now(timezone.utc),
         status=status,
         records_fetched=records_fetched,
-        error_message=error_message
+        error_message=error_message,
     )
 
     db.add(log)
@@ -145,7 +129,7 @@ def run_backfill(
     start_date: date,
     end_date: date,
     location_limit: int | None = None,
-    month_limit: int | None = None
+    month_limit: int | None = None,
 ):
     """Chạy backfill dữ liệu thời tiết từ Open-Meteo Archive API vào PostgreSQL."""
     db = session_local()
@@ -165,15 +149,10 @@ def run_backfill(
         locations = query.all()
 
         if not locations:
-            raise ValueError(
-                "Không tìm thấy location đang hoạt động"
-            )
+            raise ValueError("Không tìm thấy location đang hoạt động")
 
         # 2. Chia khoảng thời gian theo tháng
-        month_ranges = generate_month_ranges(
-            start_date,
-            end_date
-        )
+        month_ranges = generate_month_ranges(start_date, end_date)
 
         if month_limit is not None:
             month_ranges = month_ranges[:month_limit]
@@ -189,10 +168,7 @@ def run_backfill(
         print(f"Model: {client.model}")
 
         # 3. Khởi tạo Collector
-        collector = WeatherCollector(
-            db=db,
-            client=client
-        )
+        collector = WeatherCollector(db=db, client=client)
 
         success_count = 0
         failed_count = 0
@@ -201,7 +177,6 @@ def run_backfill(
 
         # 4. Thu thập từng tháng, từng location
         for month_start, month_end in month_ranges:
-
             print("\n" + "=" * 55)
             print(f"MONTH: {month_start} -> {month_end}")
             print("=" * 55)
@@ -209,17 +184,13 @@ def run_backfill(
             for location in locations:
                 task_number += 1
 
-                print(
-                    f"\nTask {task_number}/{total_tasks}"
-                )
+                print(f"\nTask {task_number}/{total_tasks}")
 
                 started_at = datetime.now(timezone.utc)
 
                 try:
                     result = collector.collect_location(
-                        location=location,
-                        start_date=month_start,
-                        end_date=month_end
+                        location=location, start_date=month_start, end_date=month_end
                     )
 
                     records_fetched = result["records_fetched"]
@@ -232,7 +203,7 @@ def run_backfill(
                         end_date=month_end,
                         started_at=started_at,
                         status="SUCCESS",
-                        records_fetched=records_fetched
+                        records_fetched=records_fetched,
                     )
 
                     success_count += 1
@@ -253,7 +224,7 @@ def run_backfill(
                             started_at=started_at,
                             status="FAILED",
                             records_fetched=0,
-                            error_message=error_message
+                            error_message=error_message,
                         )
                     except Exception as log_error:
                         db.rollback()
@@ -261,9 +232,7 @@ def run_backfill(
 
                     failed_count += 1
 
-                    print(
-                        f"BACKFILL FAILED: {location.name}"
-                    )
+                    print(f"BACKFILL FAILED: {location.name}")
                     print(f"Error: {error_message}")
 
         # 5. Tổng kết
@@ -281,7 +250,7 @@ def run_backfill(
 
 
 def main():
-    """"Chạy script backfill dữ liệu thời tiết từ Open-Meteo Archive API vào PostgreSQL."""
+    """ "Chạy script backfill dữ liệu thời tiết từ Open-Meteo Archive API vào PostgreSQL."""
     parser = argparse.ArgumentParser(
         description="Open-Meteo historical weather backfill"
     )
@@ -290,28 +259,28 @@ def main():
         "--start-date",
         type=parse_date,
         default=date(2022, 1, 1),
-        help="Ngày bắt đầu, mặc định 2022-01-01"
+        help="Ngày bắt đầu, mặc định 2022-01-01",
     )
 
     parser.add_argument(
         "--end-date",
         type=parse_date,
         default=None,
-        help="Ngày kết thúc. Nếu bỏ trống, tự dò ngày API có dữ liệu."
+        help="Ngày kết thúc. Nếu bỏ trống, tự dò ngày API có dữ liệu.",
     )
 
     parser.add_argument(
         "--location-limit",
         type=int,
         default=None,
-        help="Giới hạn số location, dùng khi kiểm thử."
+        help="Giới hạn số location, dùng khi kiểm thử.",
     )
 
     parser.add_argument(
         "--month-limit",
         type=int,
         default=None,
-        help="Giới hạn số tháng, dùng khi kiểm thử."
+        help="Giới hạn số tháng, dùng khi kiểm thử.",
     )
 
     args = parser.parse_args()
@@ -337,14 +306,9 @@ def main():
             )
 
             if location is None:
-                raise ValueError(
-                    "Không tìm thấy location đang hoạt động"
-                )
+                raise ValueError("Không tìm thấy location đang hoạt động")
 
-            end_date = find_latest_available_date(
-                client=client,
-                location=location
-            )
+            end_date = find_latest_available_date(client=client, location=location)
 
     finally:
         client.close()
@@ -354,7 +318,7 @@ def main():
         start_date=args.start_date,
         end_date=end_date,
         location_limit=args.location_limit,
-        month_limit=args.month_limit
+        month_limit=args.month_limit,
     )
 
 

@@ -1,9 +1,11 @@
 """Script kiểm tra API Open-Meteo cho tất cả các location trong cơ sở dữ liệu."""
+
 from datetime import datetime, timedelta, timezone
 import pandas as pd
 from app.collector.api_client import OpenMeteoClient
 from app.database.connection import session_local
 from app.database.models import Location
+
 
 def test_locations():
     """Kiểm tra API Open-Meteo cho tất cả các location trong cơ sở dữ liệu."""
@@ -19,17 +21,13 @@ def test_locations():
             .all()
         )
 
-        end_date = (
-            datetime.now(timezone.utc).date()
-            - timedelta(days=7)
-        )
+        end_date = datetime.now(timezone.utc).date() - timedelta(days=7)
 
         start_date = end_date - timedelta(days=6)
 
         results = []
 
         for location in locations:
-
             print(f"\nTesting: {location.name}")
 
             try:
@@ -37,7 +35,7 @@ def test_locations():
                     latitude=location.latitude,
                     longitude=location.longitude,
                     start_date=start_date,
-                    end_date=end_date
+                    end_date=end_date,
                 )
 
                 grid_lat = data.get("latitude")
@@ -49,9 +47,7 @@ def test_locations():
 
                 record_count = len(hourly["time"])
 
-                rain_missing = pd.Series(
-                    hourly.get("rain", [])
-                ).isna().sum()
+                rain_missing = pd.Series(hourly.get("rain", [])).isna().sum()
 
                 result = {
                     "location": location.name,
@@ -61,7 +57,7 @@ def test_locations():
                     "grid_lon": grid_lon,
                     "records": record_count,
                     "rain_missing": int(rain_missing),
-                    "status": "SUCCESS"
+                    "status": "SUCCESS",
                 }
 
                 results.append(result)
@@ -71,14 +67,11 @@ def test_locations():
                 print("Rain missing:", rain_missing)
 
             except Exception as error:
-
                 print("ERROR:", error)
 
-                results.append({
-                    "location": location.name,
-                    "status": "FAILED",
-                    "error": str(error)
-                })
+                results.append(
+                    {"location": location.name, "status": "FAILED", "error": str(error)}
+                )
 
         db.commit()
 
@@ -87,10 +80,7 @@ def test_locations():
         print("\n========== API TEST REPORT ==========")
         print(report.to_string(index=False))
 
-        report.to_csv(
-            "api_test_report.csv",
-            index=False
-        )
+        report.to_csv("api_test_report.csv", index=False)
 
     finally:
         client.close()

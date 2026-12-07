@@ -1,8 +1,10 @@
 """Script để seed dữ liệu vị trí vào cơ sở dữ liệu."""
+
 from sqlalchemy.dialects.postgresql import insert
 from app.database.connection import session_local
 from app.database.models import Location
 from app.config.locations import LOCATIONS
+
 
 def seed_locations():
     """Seed dữ liệu vị trí vào cơ sở dữ liệu."""
@@ -14,7 +16,7 @@ def seed_locations():
                 name=location["name"],
                 latitude=location["latitude"],
                 longitude=location["longitude"],
-                is_active=True
+                is_active=True,
             )
 
             statement = statement.on_conflict_do_update(
@@ -22,8 +24,8 @@ def seed_locations():
                 set_={
                     "latitude": statement.excluded.latitude,
                     "longitude": statement.excluded.longitude,
-                    "is_active": True
-                }
+                    "is_active": True,
+                },
             )
 
             db.execute(statement)
