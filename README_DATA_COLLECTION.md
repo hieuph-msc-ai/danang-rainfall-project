@@ -82,15 +82,15 @@ Keep the process running while using this method. For automated collection witho
 
 ## 4. Exploratory Data Analysis (EDA)
 
-All analysis scripts load weather data directly from PostgreSQL. Generated charts and analysis results are saved in `analysis/outputs/`.
+All analysis modules retrieve weather data directly from PostgreSQL using the shared data loader. Generated charts, statistical summaries, and analysis results are saved in `analysis/outputs/`.
 
-### Load and Analyze Descriptive Statistics
+### Descriptive Analysis
 
 ```bash
 python -m analysis.descriptive_analysis
 ```
 
-Generates descriptive statistics for weather variables, including mean, median, standard deviation, minimum, and maximum values.
+Calculates descriptive statistics for weather variables, including mean, median, standard deviation, minimum, and maximum values.
 
 ### Distribution Analysis
 
@@ -98,14 +98,15 @@ Generates descriptive statistics for weather variables, including mean, median, 
 python -m analysis.distribution_analysis
 ```
 
-Analyzes the distribution of weather variables using histograms and boxplots. Also applies the IQR method to identify statistical outliers.
+Examines weather variable distributions using histograms and boxplots. Applies the Interquartile Range (IQR) method to identify statistical outliers.
 
-Generated outputs:
+### Extreme Value Analysis
 
-- `weather_distribution.png`
-- `rainfall_distribution.png`
-- `weather_boxplots.png`
-- `iqr_outlier_summary.csv`
+```bash
+python -m analysis.extreme_value_analysis
+```
+
+Analyzes rainfall extremes, including rainfall frequency, threshold exceedances, and records with the highest rainfall values.
 
 ### Temporal Analysis
 
@@ -113,7 +114,7 @@ Generated outputs:
 python -m analysis.temporal_analysis
 ```
 
-Analyzes weather patterns over time, including hourly, daily, monthly, and seasonal variations.
+Examines rainfall patterns over time, including hourly, daily, monthly, seasonal, and yearly variations.
 
 ### Correlation Analysis
 
@@ -121,7 +122,7 @@ Analyzes weather patterns over time, including hourly, daily, monthly, and seaso
 python -m analysis.correlation_analysis
 ```
 
-Examines relationships between weather variables using correlation analysis and visualization.
+Investigates relationships between weather variables and rainfall using Pearson and Spearman correlation coefficients.
 
 ### Spatial Analysis
 
@@ -129,7 +130,9 @@ Examines relationships between weather variables using correlation analysis and 
 python -m analysis.spatial_analysis
 ```
 
-Compares weather conditions and rainfall characteristics across the eight study locations.
+Compares rainfall characteristics across the eight study locations, including total rainfall, average rainfall, seasonal variations, and rainfall threshold exceedances.
+
+**Note:** All analysis modules use the latest available data in PostgreSQL. Run each command independently after implementing the corresponding module. Generated results are saved in `analysis/outputs/`.
 
 ---
 
