@@ -2,7 +2,6 @@
 
 import logging
 from datetime import date, datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 from app.collector.api_client import OpenMeteoClient
 from app.collector.collector import WeatherCollector
 from app.database.connection import session_local
@@ -46,8 +45,8 @@ def run_daily_collection():
     """
     Daily weather data collection job.
 
-    Collect the most recent 7 days, ending before the current date.
-    The 7-day window helps limit the impact of API delays.
+    Collect weather data for the previous day
+    based on the Vietnam timezone.
     """
 
     db = session_local()

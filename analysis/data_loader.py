@@ -3,17 +3,20 @@
 import pandas as pd
 from sqlalchemy import text
 from app.database.connection import engine
-from app.utils.constant import WEATHER_MODEL
+from analysis.config import WEATHER_MODEL
 
 
 def load_weather_data() -> pd.DataFrame:
-    """Load all available weather data from PostgreSQL."""
-
     query = text("""
         SELECT
             w.id,
             w.location_id,
             l.name AS location_name,
+            l.latitude,
+            l.longitude,
+            l.grid_latitude,
+            l.grid_longitude,
+            l.elevation,
             w.datetime,
             w.temperature_2m,
             w.relative_humidity_2m,

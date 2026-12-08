@@ -21,8 +21,8 @@ def create_scheduler():
     scheduler.add_job(
         func=run_daily_collection,
         trigger=CronTrigger(
-            hour=8,
-            minute=17,
+            hour=7,
+            minute=0,
             timezone=TIMEZONE,
         ),
         id="daily_weather_collection",
