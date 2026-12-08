@@ -21,3 +21,15 @@ WEATHER_VARIABLES = [
 
 RAINFALL_THRESHOLDS = [1, 10, 25, 50]
 
+CORRELATION_VARIABLES = [
+    "rain",
+    "temperature_2m",
+    "relative_humidity_2m",
+    "precipitation",
+    "wind_speed_10m",
+    "surface_pressure",
+    "cloud_cover",
+    "wind_direction_sin",
+    "wind_direction_cos",
+]
+
