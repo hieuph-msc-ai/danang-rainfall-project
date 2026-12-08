@@ -1,4 +1,3 @@
-
 """Analyze extreme rainfall and surface pressure values."""
 
 import numpy as np
