@@ -1,8 +1,7 @@
 """Descriptive statistical analysis for weather data."""
 
 import pandas as pd
-from app.utils.constant import WEATHER_VARIABLES
-from analysis.config import OUTPUT_DIR
+from analysis.config import OUTPUT_DIR, WEATHER_VARIABLES
 from analysis.data_loader import load_weather_data
 
 def generate_descriptive_statistics(

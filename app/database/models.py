@@ -36,6 +36,7 @@ class Location(Base):
     grid_longitude = Column(Float, nullable=True)
 
     is_active = Column(Boolean, default=True, nullable=False)
+    elevation = Column(Float, nullable=True)
 
     created_at = Column(
         DateTime(timezone=True), server_default=text("CURRENT_TIMESTAMP")
