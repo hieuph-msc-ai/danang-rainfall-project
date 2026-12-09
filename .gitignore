@@ -12,4 +12,7 @@ __pycache__/
 # Analysis outputs
 analysis/outputs/
 
+# machine learning outputs
+ml/outputs/
+
 README.MD
