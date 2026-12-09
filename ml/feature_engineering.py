@@ -4,7 +4,13 @@ import numpy as np
 import pandas as pd
 
 from analysis.data_loader import load_weather_data
-from ml.config import RAIN_LAGS, RAIN_ROLLING_WINDOWS
+from ml.config import (
+    RAIN_LAGS,
+    RAIN_ROLLING_WINDOWS,
+    FEATURE_COLUMNS,
+    TARGET_COLUMN,
+    TIME_COLUMN,
+)
 
 
 def create_time_features(df: pd.DataFrame) -> pd.DataFrame:
@@ -131,13 +137,29 @@ def build_features() -> pd.DataFrame:
         subset=[
             "target_rain",
             *[f"rain_lag_{lag}" for lag in RAIN_LAGS],
-            *[f"rain_rolling_mean_{window}h"
-              for window in RAIN_ROLLING_WINDOWS],
+            *[
+                f"rain_rolling_sum_{window}h"
+                for window in [3, 6, 12]
+            ],
         ]
     ).reset_index(drop=True)
 
     print(f"Feature records: {len(df):,}")
     print(f"Locations: {df['location_id'].nunique()}")
+
+    # Keep only selected features and required metadata.
+    selected_columns = [
+        TIME_COLUMN,
+        "location_id",
+        "location_name",
+        *FEATURE_COLUMNS,
+        TARGET_COLUMN,
+    ]
+
+    df = df[selected_columns].copy()
+
+    print(f"Selected features: {len(FEATURE_COLUMNS)}")
+    print(f"Final dataset shape: {df.shape}")
 
     return df
 

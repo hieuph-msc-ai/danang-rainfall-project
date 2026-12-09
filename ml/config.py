@@ -22,14 +22,12 @@ TIMEZONE = "Asia/Ho_Chi_Minh"
 TRAIN_END = "2025-01-01"
 VALIDATION_END = "2026-01-01"
 
-# Weather features
+# Feature columns for model training
 WEATHER_FEATURES = [
     "temperature_2m",
     "relative_humidity_2m",
-    "precipitation",
     "rain",
     "wind_speed_10m",
-    "surface_pressure",
     "cloud_cover",
 ]
 
@@ -49,31 +47,22 @@ TIME_FEATURES = [
     "target_month",
 ]
 
-# Rainfall history features
+# Rainfall features
 RAINFALL_FEATURES = [
     "rain_lag_1",
     "rain_lag_3",
     "rain_lag_6",
-    "rain_lag_12",
-    "rain_lag_24",
-    "rain_rolling_mean_3h",
-    "rain_rolling_mean_6h",
-    "rain_rolling_mean_12h",
-    "rain_rolling_mean_24h",
     "rain_rolling_sum_3h",
     "rain_rolling_sum_6h",
     "rain_rolling_sum_12h",
-    "rain_rolling_sum_24h",
 ]
 
 # Location features
 LOCATION_FEATURES = [
-    "latitude",
     "longitude",
-    "elevation",
 ]
 
-# All model input features
+# Combined feature columns
 FEATURE_COLUMNS = (
     WEATHER_FEATURES
     + WIND_FEATURES
@@ -127,3 +116,6 @@ XGBOOST_PARAMETERS = {
     "n_jobs": -1,
     "tree_method": "hist",
 }
+
+# Correlation threshold for feature selection
+CORRELATION_THRESHOLD = 0.90
