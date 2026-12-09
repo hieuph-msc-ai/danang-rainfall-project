@@ -4,12 +4,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import pandas as pd
 
-from ml.config import (
-    OUTPUT_DIR,
-    FEATURE_COLUMNS,
-    TARGET_COLUMN,
-    CORRELATION_THRESHOLD
-)
+from ml.config import OUTPUT_DIR, FEATURE_COLUMNS, TARGET_COLUMN, CORRELATION_THRESHOLD
 from ml.training.common import load_datasets
 
 
@@ -18,9 +13,7 @@ def main():
 
     train_df, _ = load_datasets()
 
-    feature_df = train_df[
-        FEATURE_COLUMNS + [TARGET_COLUMN]
-    ].copy()
+    feature_df = train_df[FEATURE_COLUMNS + [TARGET_COLUMN]].copy()
 
     print(f"Training records: {len(feature_df):,}")
     print(f"Features: {len(FEATURE_COLUMNS)}")
@@ -29,9 +22,7 @@ def main():
 
     correlation = feature_df.corr(method="pearson")
 
-    correlation.to_csv(
-        OUTPUT_DIR / "feature_correlation.csv"
-    )
+    correlation.to_csv(OUTPUT_DIR / "feature_correlation.csv")
 
     # Identify highly correlated feature pairs.
     feature_corr = correlation.loc[
@@ -52,11 +43,13 @@ def main():
             ]
 
             if abs(corr_value) >= CORRELATION_THRESHOLD:
-                pairs.append({
-                    "feature_1": feature_a,
-                    "feature_2": feature_b,
-                    "correlation": corr_value,
-                })
+                pairs.append(
+                    {
+                        "feature_1": feature_a,
+                        "feature_2": feature_b,
+                        "correlation": corr_value,
+                    }
+                )
 
     pairs_df = pd.DataFrame(pairs)
 

@@ -46,13 +46,9 @@ def analyze_monthly_rainfall(df: pd.DataFrame) -> pd.DataFrame:
         .reset_index()
     )
 
-    monthly["rainy_ratio"] = (
-        monthly["rainy_hours"] / monthly["records"] * 100
-    )
+    monthly["rainy_ratio"] = monthly["rainy_hours"] / monthly["records"] * 100
 
-    monthly["heavy_rain_ratio"] = (
-        monthly["heavy_rain_hours"] / monthly["records"] * 100
-    )
+    monthly["heavy_rain_ratio"] = monthly["heavy_rain_hours"] / monthly["records"] * 100
 
     return monthly
 
@@ -97,9 +93,7 @@ def main() -> None:
 
     print("\n========== MONTHLY TARGET DISTRIBUTION ==========")
 
-    print(
-        monthly.round(3).to_string(index=False)
-    )
+    print(monthly.round(3).to_string(index=False))
 
     monthly.to_csv(
         OUTPUT_DIR / "monthly_target_statistics.csv",

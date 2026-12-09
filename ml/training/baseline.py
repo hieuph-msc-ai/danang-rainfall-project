@@ -1,4 +1,3 @@
-
 """Evaluate baseline models for next-hour rainfall prediction."""
 
 import numpy as np

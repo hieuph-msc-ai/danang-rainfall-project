@@ -15,11 +15,7 @@ from ml.config import (
 
 
 # Features used for distribution analysis.
-DISTRIBUTION_FEATURES = (
-    WEATHER_FEATURES
-    + WIND_FEATURES
-    + RAINFALL_FEATURES
-)
+DISTRIBUTION_FEATURES = WEATHER_FEATURES + WIND_FEATURES + RAINFALL_FEATURES
 
 # Features selected for visualization.
 PLOT_FEATURES = [
@@ -75,9 +71,7 @@ def validate_features(
             missing_features[split] = missing
 
     if missing_features:
-        raise ValueError(
-            f"Missing features in datasets: {missing_features}"
-        )
+        raise ValueError(f"Missing features in datasets: {missing_features}")
 
     return DISTRIBUTION_FEATURES
 
@@ -145,9 +139,7 @@ def calculate_distribution_shift(
             if train_std == 0 or pd.isna(train_std):
                 smd = np.nan
             else:
-                smd = (
-                    comparison_values.mean() - train_values.mean()
-                ) / train_std
+                smd = (comparison_values.mean() - train_values.mean()) / train_std
 
             # Wasserstein distance.
             distance = wasserstein_distance(
@@ -156,11 +148,7 @@ def calculate_distribution_shift(
             )
 
             # Normalize distance by Train standard deviation.
-            normalized_distance = (
-                distance / train_std
-                if train_std > 0
-                else np.nan
-            )
+            normalized_distance = distance / train_std if train_std > 0 else np.nan
 
             results.append(
                 {
@@ -184,10 +172,7 @@ def plot_feature_distributions(
     available_features = [
         feature
         for feature in PLOT_FEATURES
-        if all(
-            feature in dataframe.columns
-            for dataframe in datasets.values()
-        )
+        if all(feature in dataframe.columns for dataframe in datasets.values())
     ]
 
     columns = 2

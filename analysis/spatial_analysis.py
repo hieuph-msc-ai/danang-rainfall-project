@@ -1,4 +1,3 @@
-
 """Spatial analysis of rainfall across Da Nang locations."""
 
 import matplotlib.pyplot as plt
@@ -32,29 +31,26 @@ def analyze_rainfall_by_location(
     df: pd.DataFrame,
 ) -> pd.DataFrame:
     """Compare rainfall characteristics across locations."""
-    result = (
-        df.groupby(
-            [
-                "location_id",
-                "location_name",
-                "latitude",
-                "longitude",
-                "elevation",
-            ],
-            as_index=False,
-        )
-        .agg(
-            observed_hours=("rain", "count"),
-            total_rainfall_mm=("rain", "sum"),
-            mean_hourly_rainfall_mm=("rain", "mean"),
-            max_hourly_rainfall_mm=("rain", "max"),
-            median_hourly_rainfall_mm=("rain", "median"),
-            p95_hourly_rainfall_mm=(
-                "rain",
-                lambda values: values.quantile(0.95),
-            ),
-            rainy_hours=("rain", lambda values: (values > 0).sum()),
-        )
+    result = df.groupby(
+        [
+            "location_id",
+            "location_name",
+            "latitude",
+            "longitude",
+            "elevation",
+        ],
+        as_index=False,
+    ).agg(
+        observed_hours=("rain", "count"),
+        total_rainfall_mm=("rain", "sum"),
+        mean_hourly_rainfall_mm=("rain", "mean"),
+        max_hourly_rainfall_mm=("rain", "max"),
+        median_hourly_rainfall_mm=("rain", "median"),
+        p95_hourly_rainfall_mm=(
+            "rain",
+            lambda values: values.quantile(0.95),
+        ),
+        rainy_hours=("rain", lambda values: (values > 0).sum()),
     )
 
     result["rainy_hour_percentage"] = (
@@ -75,16 +71,13 @@ def analyze_monthly_rainfall_by_location(
     df: pd.DataFrame,
 ) -> pd.DataFrame:
     """Analyze average hourly rainfall by month and location."""
-    result = (
-        df.groupby(
-            ["location_id", "location_name", "month"],
-            as_index=False,
-        )
-        .agg(
-            mean_hourly_rainfall_mm=("rain", "mean"),
-            total_rainfall_mm=("rain", "sum"),
-            observed_hours=("rain", "count"),
-        )
+    result = df.groupby(
+        ["location_id", "location_name", "month"],
+        as_index=False,
+    ).agg(
+        mean_hourly_rainfall_mm=("rain", "mean"),
+        total_rainfall_mm=("rain", "sum"),
+        observed_hours=("rain", "count"),
     )
 
     return result
@@ -94,17 +87,14 @@ def analyze_seasonal_rainfall_by_location(
     df: pd.DataFrame,
 ) -> pd.DataFrame:
     """Compare dry and rainy season rainfall across locations."""
-    result = (
-        df.groupby(
-            ["location_id", "location_name", "season"],
-            as_index=False,
-        )
-        .agg(
-            mean_hourly_rainfall_mm=("rain", "mean"),
-            total_rainfall_mm=("rain", "sum"),
-            observed_hours=("rain", "count"),
-            rainy_hours=("rain", lambda values: (values > 0).sum()),
-        )
+    result = df.groupby(
+        ["location_id", "location_name", "season"],
+        as_index=False,
+    ).agg(
+        mean_hourly_rainfall_mm=("rain", "mean"),
+        total_rainfall_mm=("rain", "sum"),
+        observed_hours=("rain", "count"),
+        rainy_hours=("rain", lambda values: (values > 0).sum()),
     )
 
     result["rainy_hour_percentage"] = (
@@ -129,9 +119,7 @@ def analyze_rainfall_thresholds_by_location(
                     "record_count": len(group),
                     "exceedance_hours": (group["rain"] >= threshold).sum(),
                     "exceedance_percentage": (
-                        (group["rain"] >= threshold).sum()
-                        / len(group)
-                        * 100
+                        (group["rain"] >= threshold).sum() / len(group) * 100
                     ),
                 }
             )

@@ -2,7 +2,6 @@
 
 import joblib
 import pandas as pd
-
 from sklearn.metrics import (
     mean_absolute_error,
     mean_squared_error,
@@ -26,9 +25,7 @@ def load_datasets() -> tuple[pd.DataFrame, pd.DataFrame]:
         df[TIME_COLUMN] = pd.to_datetime(df[TIME_COLUMN], utc=True)
 
     train_df = train_df.sort_values(TIME_COLUMN).reset_index(drop=True)
-    validation_df = (
-        validation_df.sort_values(TIME_COLUMN).reset_index(drop=True)
-    )
+    validation_df = validation_df.sort_values(TIME_COLUMN).reset_index(drop=True)
 
     return train_df, validation_df
 
@@ -71,7 +68,8 @@ def evaluate_model(
             mean_squared_error(
                 y_true[wet_mask],
                 y_pred[wet_mask],
-            ) ** 0.5
+            )
+            ** 0.5
             if wet_mask.any()
             else float("nan")
         ),
@@ -118,13 +116,15 @@ def create_predictions(
     y_pred,
 ) -> pd.DataFrame:
     """Create a consistent validation prediction dataset."""
-    return pd.DataFrame({
-        TIME_COLUMN: validation_df[TIME_COLUMN],
-        "location_id": validation_df["location_id"],
-        "location_name": validation_df["location_name"],
-        "actual_rain": y_true.to_numpy(),
-        "predicted_rain": pd.Series(y_pred).clip(lower=0).to_numpy(),
-    })
+    return pd.DataFrame(
+        {
+            TIME_COLUMN: validation_df[TIME_COLUMN],
+            "location_id": validation_df["location_id"],
+            "location_name": validation_df["location_name"],
+            "actual_rain": y_true.to_numpy(),
+            "predicted_rain": pd.Series(y_pred).clip(lower=0).to_numpy(),
+        }
+    )
 
 
 def get_feature_importance(model) -> pd.DataFrame | None:
@@ -132,10 +132,12 @@ def get_feature_importance(model) -> pd.DataFrame | None:
     if not hasattr(model, "feature_importances_"):
         return None
 
-    importance = pd.DataFrame({
-        "feature": FEATURE_COLUMNS,
-        "importance": model.feature_importances_,
-    })
+    importance = pd.DataFrame(
+        {
+            "feature": FEATURE_COLUMNS,
+            "importance": model.feature_importances_,
+        }
+    )
 
     return importance.sort_values(
         "importance",

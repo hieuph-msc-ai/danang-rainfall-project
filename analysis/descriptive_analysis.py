@@ -4,6 +4,7 @@ import pandas as pd
 from analysis.config import OUTPUT_DIR, WEATHER_VARIABLES
 from analysis.data_loader import load_weather_data
 
+
 def generate_descriptive_statistics(
     df: pd.DataFrame,
 ) -> None:
@@ -61,9 +62,7 @@ def generate_rainfall_statistics(
         "total_rainfall": df["rain"].sum(),
     }
 
-    result = pd.DataFrame(
-        [rainfall_statistics]
-    ).round(3)
+    result = pd.DataFrame([rainfall_statistics]).round(3)
 
     result.to_csv(
         OUTPUT_DIR / "rainfall_statistics.csv",

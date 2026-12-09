@@ -1,4 +1,5 @@
 """Temporal analysis for weather data."""
+
 import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
@@ -20,8 +21,7 @@ def prepare_temporal_data(df: pd.DataFrame) -> pd.DataFrame:
     # Meteorological seasons in Da Nang
     df["season"] = df["month"].map(
         lambda month: (
-            "Dry season" if month in [1, 2, 3, 4, 5, 6, 7, 8]
-            else "Rainy season"
+            "Dry season" if month in [1, 2, 3, 4, 5, 6, 7, 8] else "Rainy season"
         )
     )
 
@@ -50,8 +50,13 @@ def analyze_rainfall_by_day_of_week(df: pd.DataFrame):
     )
 
     result.index = [
-        "Monday", "Tuesday", "Wednesday",
-        "Thursday", "Friday", "Saturday", "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
     ]
 
     result.to_csv(OUTPUT_DIR / "rainfall_by_day_of_week.csv")
@@ -162,9 +167,7 @@ def analyze_monthly_rainfall_accumulation(
     """Analyze monthly accumulated rainfall by location."""
     # Calculate monthly rainfall for each location separately
     location_monthly = (
-        df.groupby(
-            ["year", "month", "location_id", "location_name"]
-        )
+        df.groupby(["year", "month", "location_id", "location_name"])
         .agg(
             rainfall_mm=("rain", "sum"),
             observed_hours=("rain", "count"),
@@ -199,11 +202,7 @@ def analyze_monthly_rainfall_accumulation(
     )
 
     print("\n========== MONTHLY RAINFALL ACCUMULATION ==========")
-    print(
-        result.drop(columns=["period"])
-        .round(2)
-        .to_string(index=False)
-    )
+    print(result.drop(columns=["period"]).round(2).to_string(index=False))
 
     return result
 
@@ -234,7 +233,6 @@ def analyze_yearly_rainfall_accumulation(
         )
         .reset_index()
     )
-
 
     result.to_csv(
         OUTPUT_DIR / "yearly_rainfall_accumulation.csv",
@@ -296,10 +294,7 @@ def main():
     df = prepare_temporal_data(df)
 
     print(f"Total records: {len(df):,}")
-    print(
-        f"Date range: {df['datetime'].min()} "
-        f"-> {df['datetime'].max()}"
-    )
+    print(f"Date range: {df['datetime'].min()} -> {df['datetime'].max()}")
 
     hourly = analyze_rainfall_by_hour(df)
     analyze_rainfall_by_day_of_week(df)

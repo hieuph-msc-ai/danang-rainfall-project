@@ -35,11 +35,7 @@ def update_location_elevations():
     db = session_local()
 
     try:
-        locations = (
-            db.query(Location)
-            .filter(Location.is_active.is_(True))
-            .all()
-        )
+        locations = db.query(Location).filter(Location.is_active.is_(True)).all()
 
         for location in locations:
             try:
@@ -55,7 +51,6 @@ def update_location_elevations():
             except Exception as error:
                 print(f"Failed - {location.name}: {error}")
 
-
         db.commit()
         print("Elevation data committed successfully.")
 
@@ -65,6 +60,7 @@ def update_location_elevations():
 
     finally:
         db.close()
+
 
 if __name__ == "__main__":
     update_location_elevations()

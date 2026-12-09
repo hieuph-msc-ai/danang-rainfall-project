@@ -1,6 +1,6 @@
 """Correlation analysis module for weather data."""
-from pathlib import Path
 
+from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
@@ -28,11 +28,7 @@ def analyze_rain_correlation(
         .sort_values(ascending=False)
     )
 
-    return (
-        correlation
-        .rename_axis("variable")
-        .reset_index(name=f"{method}_correlation")
-    )
+    return correlation.rename_axis("variable").reset_index(name=f"{method}_correlation")
 
 
 def plot_correlation_heatmap(
@@ -67,9 +63,7 @@ def plot_rain_correlation(
     filename: str,
 ) -> None:
     """Plot correlation between rainfall and weather variables."""
-    correlation = correlation.sort_values(
-        f"{method}_correlation"
-    )
+    correlation = correlation.sort_values(f"{method}_correlation")
 
     plt.figure(figsize=(10, 6))
 
@@ -131,9 +125,9 @@ def analyze_correlation_by_location(
     results = []
 
     for location, group in df.groupby("location_name"):
-        correlations = group[CORRELATION_VARIABLES].corr(
-            method="spearman"
-        )["rain"].drop("rain")
+        correlations = (
+            group[CORRELATION_VARIABLES].corr(method="spearman")["rain"].drop("rain")
+        )
 
         for variable, value in correlations.items():
             results.append(
