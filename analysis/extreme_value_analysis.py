@@ -18,30 +18,34 @@ def analyze_rainfall_frequency(df: pd.DataFrame) -> None:
         values = df[variable].dropna()
         total = len(values)
 
-        results.append({
-            "variable": variable,
-            "total_records": total,
-            "zero_records": int((values == 0).sum()),
-            "zero_percentage": (values == 0).mean() * 100,
-            "positive_records": int((values > 0).sum()),
-            "positive_percentage": (values > 0).mean() * 100,
-            "mean_positive": values[values > 0].mean(),
-            "maximum": values.max(),
-        })
+        results.append(
+            {
+                "variable": variable,
+                "total_records": total,
+                "zero_records": int((values == 0).sum()),
+                "zero_percentage": (values == 0).mean() * 100,
+                "positive_records": int((values > 0).sum()),
+                "positive_percentage": (values > 0).mean() * 100,
+                "mean_positive": values[values > 0].mean(),
+                "maximum": values.max(),
+            }
+        )
 
         for threshold in RAINFALL_THRESHOLDS:
             count = int((values >= threshold).sum())
 
-            results.append({
-                "variable": f"{variable} >= {threshold} mm",
-                "total_records": total,
-                "zero_records": None,
-                "zero_percentage": None,
-                "positive_records": count,
-                "positive_percentage": count / total * 100,
-                "mean_positive": None,
-                "maximum": None,
-            })
+            results.append(
+                {
+                    "variable": f"{variable} >= {threshold} mm",
+                    "total_records": total,
+                    "zero_records": None,
+                    "zero_percentage": None,
+                    "positive_records": count,
+                    "positive_percentage": count / total * 100,
+                    "mean_positive": None,
+                    "maximum": None,
+                }
+            )
 
     summary = pd.DataFrame(results)
     summary.to_csv(
@@ -64,9 +68,8 @@ def analyze_heavy_rainfall_records(df: pd.DataFrame) -> None:
     ]
 
     for variable in ["precipitation", "rain"]:
-        top_records = (
-            df.nlargest(20, variable)[columns]
-            .sort_values(variable, ascending=False)
+        top_records = df.nlargest(20, variable)[columns].sort_values(
+            variable, ascending=False
         )
 
         top_records.to_csv(
@@ -92,9 +95,7 @@ def plot_rainfall_extremes(df: pd.DataFrame) -> None:
             ax=axes[index],
         )
 
-        axes[index].set_title(
-            f"Log-transformed Positive {variable}"
-        )
+        axes[index].set_title(f"Log-transformed Positive {variable}")
         axes[index].set_xlabel("log(1 + rainfall in mm)")
         axes[index].set_ylabel("Frequency")
 
@@ -120,13 +121,10 @@ def analyze_surface_pressure(df: pd.DataFrame) -> None:
     upper_bound = q3 + 1.5 * iqr
 
     global_outliers = df[
-        (df["surface_pressure"] < lower_bound)
-        | (df["surface_pressure"] > upper_bound)
+        (df["surface_pressure"] < lower_bound) | (df["surface_pressure"] > upper_bound)
     ].copy()
 
-    global_outliers = global_outliers.sort_values(
-        "surface_pressure"
-    )
+    global_outliers = global_outliers.sort_values("surface_pressure")
 
     print("\n========== GLOBAL SURFACE PRESSURE ==========")
     print(f"Q1: {q1:.2f} hPa")
@@ -156,32 +154,28 @@ def analyze_surface_pressure(df: pd.DataFrame) -> None:
         location_upper = location_q3 + 1.5 * location_iqr
 
         local_outlier_count = int(
-            (
-                (values < location_lower)
-                | (values > location_upper)
-            ).sum()
+            ((values < location_lower) | (values > location_upper)).sum()
         )
 
         global_outlier_count = int(
-            (
-                (values < lower_bound)
-                | (values > upper_bound)
-            ).sum()
+            ((values < lower_bound) | (values > upper_bound)).sum()
         )
 
-        location_results.append({
-            "location_name": location_name,
-            "count": len(values),
-            "mean": values.mean(),
-            "median": values.median(),
-            "std": values.std(),
-            "min": values.min(),
-            "max": values.max(),
-            "global_iqr_outliers": global_outlier_count,
-            "local_iqr_outliers": local_outlier_count,
-            "local_lower_bound": location_lower,
-            "local_upper_bound": location_upper,
-        })
+        location_results.append(
+            {
+                "location_name": location_name,
+                "count": len(values),
+                "mean": values.mean(),
+                "median": values.median(),
+                "std": values.std(),
+                "min": values.min(),
+                "max": values.max(),
+                "global_iqr_outliers": global_outlier_count,
+                "local_iqr_outliers": local_outlier_count,
+                "local_lower_bound": location_lower,
+                "local_upper_bound": location_upper,
+            }
+        )
 
     location_summary = pd.DataFrame(location_results)
 

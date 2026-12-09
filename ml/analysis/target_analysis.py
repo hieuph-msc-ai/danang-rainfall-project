@@ -46,21 +46,23 @@ def calculate_statistics(
         no_rain = (target == 0).sum()
         rain = (target > 0).sum()
 
-        results.append({
-            "dataset": split_name,
-            "total_records": total,
-            "no_rain_records": no_rain,
-            "rain_records": rain,
-            "no_rain_ratio": no_rain / total * 100,
-            "rain_ratio": rain / total * 100,
-            "mean": target.mean(),
-            "median": target.median(),
-            "std": target.std(),
-            "min": target.min(),
-            "max": target.max(),
-            "p95": target.quantile(0.95),
-            "p99": target.quantile(0.99),
-        })
+        results.append(
+            {
+                "dataset": split_name,
+                "total_records": total,
+                "no_rain_records": no_rain,
+                "rain_records": rain,
+                "no_rain_ratio": no_rain / total * 100,
+                "rain_ratio": rain / total * 100,
+                "mean": target.mean(),
+                "median": target.median(),
+                "std": target.std(),
+                "min": target.min(),
+                "max": target.max(),
+                "p95": target.quantile(0.95),
+                "p99": target.quantile(0.99),
+            }
+        )
 
     return pd.DataFrame(results)
 
@@ -78,12 +80,14 @@ def calculate_rainfall_thresholds(
         for threshold in RAINFALL_THRESHOLDS:
             count = (target >= threshold).sum()
 
-            results.append({
-                "dataset": split_name,
-                "threshold_mm": threshold,
-                "record_count": count,
-                "ratio": count / total * 100,
-            })
+            results.append(
+                {
+                    "dataset": split_name,
+                    "threshold_mm": threshold,
+                    "record_count": count,
+                    "ratio": count / total * 100,
+                }
+            )
 
     return pd.DataFrame(results)
 
@@ -91,9 +95,7 @@ def calculate_rainfall_thresholds(
 def plot_rainfall_ratio(statistics: pd.DataFrame) -> None:
     """Plot the proportion of rainy and non-rainy records."""
 
-    plot_data = statistics.set_index("dataset")[
-        ["no_rain_ratio", "rain_ratio"]
-    ]
+    plot_data = statistics.set_index("dataset")[["no_rain_ratio", "rain_ratio"]]
 
     ax = plot_data.plot(
         kind="bar",

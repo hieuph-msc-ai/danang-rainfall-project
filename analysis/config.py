@@ -32,4 +32,3 @@ CORRELATION_VARIABLES = [
     "wind_direction_sin",
     "wind_direction_cos",
 ]
-

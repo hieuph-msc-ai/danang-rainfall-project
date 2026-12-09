@@ -12,14 +12,14 @@ from analysis.data_loader import load_weather_data
 Wind direction is excluded from ordinary distribution & 
     IQR analysis because it is a circular variable.
 """
+
+
 def plot_histograms(df: pd.DataFrame) -> None:
     """Plot histograms of weather variables."""
 
     # Exclude wind direction because it is a circular variable.
     variables = [
-        column
-        for column in WEATHER_VARIABLES
-        if column != "wind_direction_10m"
+        column for column in WEATHER_VARIABLES if column != "wind_direction_10m"
     ]
 
     fig, axes = plt.subplots(4, 2, figsize=(16, 18))
@@ -105,14 +105,14 @@ def plot_rainfall_distribution(df: pd.DataFrame) -> None:
 """
 Rainfall is analyzed separately for IQR because it contains many zeros.
 """
+
+
 def plot_boxplots(df: pd.DataFrame) -> None:
     """Plot boxplots of weather variables."""
 
     # Exclude wind direction because it is a circular variable.
     variables = [
-        column
-        for column in WEATHER_VARIABLES
-        if column != "wind_direction_10m"
+        column for column in WEATHER_VARIABLES if column != "wind_direction_10m"
     ]
 
     fig, axes = plt.subplots(4, 2, figsize=(16, 18))
@@ -161,26 +161,23 @@ def calculate_iqr_outliers(
         lower_bound = q1 - 1.5 * iqr
         upper_bound = q3 + 1.5 * iqr
 
-        outlier_mask = (
-            (series < lower_bound)
-            | (series > upper_bound)
-        )
+        outlier_mask = (series < lower_bound) | (series > upper_bound)
 
         outlier_count = int(outlier_mask.sum())
 
-        results.append({
-            "dataset": dataset_name,
-            "variable": column,
-            "q1": q1,
-            "q3": q3,
-            "iqr": iqr,
-            "lower_bound": lower_bound,
-            "upper_bound": upper_bound,
-            "outlier_count": outlier_count,
-            "outlier_percentage": (
-                outlier_count / len(series) * 100
-            ),
-        })
+        results.append(
+            {
+                "dataset": dataset_name,
+                "variable": column,
+                "q1": q1,
+                "q3": q3,
+                "iqr": iqr,
+                "lower_bound": lower_bound,
+                "upper_bound": upper_bound,
+                "outlier_count": outlier_count,
+                "outlier_percentage": (outlier_count / len(series) * 100),
+            }
+        )
 
     return results
 

@@ -1,10 +1,8 @@
-
 """Evaluate feature importance using Permutation Importance."""
 
 import joblib
 import matplotlib.pyplot as plt
 import pandas as pd
-
 from sklearn.inspection import permutation_importance
 
 from ml.config import (
@@ -43,11 +41,13 @@ def main():
         n_jobs=-1,
     )
 
-    importance_df = pd.DataFrame({
-        "feature": FEATURE_COLUMNS,
-        "importance_mean": result.importances_mean,
-        "importance_std": result.importances_std,
-    })
+    importance_df = pd.DataFrame(
+        {
+            "feature": FEATURE_COLUMNS,
+            "importance_mean": result.importances_mean,
+            "importance_std": result.importances_std,
+        }
+    )
 
     importance_df = importance_df.sort_values(
         "importance_mean",

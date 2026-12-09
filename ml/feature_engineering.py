@@ -26,12 +26,8 @@ def create_time_features(df: pd.DataFrame) -> pd.DataFrame:
     # Day of year: annual cycle.
     day_of_year = df["datetime"].dt.day_of_year
 
-    df["day_of_year_sin"] = np.sin(
-        2 * np.pi * day_of_year / 365.25
-    )
-    df["day_of_year_cos"] = np.cos(
-        2 * np.pi * day_of_year / 365.25
-    )
+    df["day_of_year_sin"] = np.sin(2 * np.pi * day_of_year / 365.25)
+    df["day_of_year_cos"] = np.cos(2 * np.pi * day_of_year / 365.25)
 
     # Known calendar features at prediction time (t+1).
     target_datetime = df["datetime"] + pd.Timedelta(hours=1)
@@ -70,24 +66,20 @@ def create_rainfall_features(
 
     # Rolling windows include the current hour and previous hours.
     for window in RAIN_ROLLING_WINDOWS:
-        df[f"rain_rolling_mean_{window}h"] = (
-            df.groupby("location_id")["rain"]
-            .transform(
-                lambda series: series.rolling(
-                    window=window,
-                    min_periods=window,
-                ).mean()
-            )
+        df[f"rain_rolling_mean_{window}h"] = df.groupby("location_id")[
+            "rain"
+        ].transform(
+            lambda series: series.rolling(
+                window=window,
+                min_periods=window,
+            ).mean()
         )
 
-        df[f"rain_rolling_sum_{window}h"] = (
-            df.groupby("location_id")["rain"]
-            .transform(
-                lambda series: series.rolling(
-                    window=window,
-                    min_periods=window,
-                ).sum()
-            )
+        df[f"rain_rolling_sum_{window}h"] = df.groupby("location_id")["rain"].transform(
+            lambda series: series.rolling(
+                window=window,
+                min_periods=window,
+            ).sum()
         )
 
     return df
@@ -103,10 +95,7 @@ def create_target(df: pd.DataFrame) -> pd.DataFrame:
     df["target_rain"] = grouped["rain"].shift(-1)
 
     # Keep only records whose next observation is exactly one hour later.
-    valid_next_hour = (
-        df["target_datetime"] - df["datetime"]
-        == pd.Timedelta(hours=1)
-    )
+    valid_next_hour = df["target_datetime"] - df["datetime"] == pd.Timedelta(hours=1)
 
     df.loc[~valid_next_hour, "target_rain"] = np.nan
 
@@ -123,9 +112,7 @@ def build_features() -> pd.DataFrame:
 
     df["datetime"] = pd.to_datetime(df["datetime"])
 
-    df = df.sort_values(
-        ["location_id", "datetime"]
-    ).reset_index(drop=True)
+    df = df.sort_values(["location_id", "datetime"]).reset_index(drop=True)
 
     df = create_time_features(df)
     df = create_wind_direction_features(df)
@@ -137,10 +124,7 @@ def build_features() -> pd.DataFrame:
         subset=[
             "target_rain",
             *[f"rain_lag_{lag}" for lag in RAIN_LAGS],
-            *[
-                f"rain_rolling_sum_{window}h"
-                for window in [3, 6, 12]
-            ],
+            *[f"rain_rolling_sum_{window}h" for window in [3, 6, 12]],
         ]
     ).reset_index(drop=True)
 

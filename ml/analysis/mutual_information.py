@@ -2,7 +2,6 @@
 
 import pandas as pd
 import matplotlib.pyplot as plt
-
 from sklearn.feature_selection import mutual_info_regression
 
 from ml.config import (
@@ -35,10 +34,12 @@ def main():
         n_jobs=-1,
     )
 
-    result = pd.DataFrame({
-        "feature": X.columns,
-        "mutual_information": mi_scores,
-    })
+    result = pd.DataFrame(
+        {
+            "feature": X.columns,
+            "mutual_information": mi_scores,
+        }
+    )
 
     result = result.sort_values(
         "mutual_information",

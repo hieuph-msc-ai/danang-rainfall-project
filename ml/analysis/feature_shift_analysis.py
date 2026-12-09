@@ -16,11 +16,7 @@ from ml.config import (
 from ml.feature_engineering import build_features
 
 
-FEATURES = (
-    WEATHER_FEATURES
-    + WIND_FEATURES
-    + RAINFALL_FEATURES
-)
+FEATURES = WEATHER_FEATURES + WIND_FEATURES + RAINFALL_FEATURES
 
 PLOT_FEATURES = [
     "relative_humidity_2m",
@@ -30,15 +26,14 @@ PLOT_FEATURES = [
     "rain_rolling_mean_24h",
 ]
 
+
 def load_datasets() -> pd.DataFrame:
     """Load feature data from PostgreSQL and create chronological splits."""
     print("Building features from PostgreSQL...")
 
     df = build_features()
 
-    df["target_datetime"] = pd.to_datetime(
-        df["target_datetime"]
-    )
+    df["target_datetime"] = pd.to_datetime(df["target_datetime"])
 
     train_end = pd.Timestamp(TRAIN_END, tz="Asia/Ho_Chi_Minh")
     validation_end = pd.Timestamp(
@@ -54,8 +49,7 @@ def load_datasets() -> pd.DataFrame:
     ] = "train"
 
     df.loc[
-        (df["target_datetime"] >= train_end)
-        & (df["target_datetime"] < validation_end),
+        (df["target_datetime"] >= train_end) & (df["target_datetime"] < validation_end),
         "dataset",
     ] = "validation"
 
@@ -157,10 +151,7 @@ def analyze_group(
                     comparison_group[feature],
                 )
 
-                result = {
-                    column: value
-                    for column, value in zip(group_columns, key)
-                }
+                result = {column: value for column, value in zip(group_columns, key)}
 
                 result.update(
                     {
@@ -242,9 +233,7 @@ def save_location_statistics(dataframe: pd.DataFrame) -> None:
 def plot_monthly_shift(results: pd.DataFrame) -> None:
     """Plot monthly SMD for selected features."""
     features = [
-        feature
-        for feature in PLOT_FEATURES
-        if feature in results["feature"].unique()
+        feature for feature in PLOT_FEATURES if feature in results["feature"].unique()
     ]
 
     fig, axes = plt.subplots(
@@ -260,9 +249,7 @@ def plot_monthly_shift(results: pd.DataFrame) -> None:
         subset = results[results["feature"] == feature]
 
         for split in ["validation", "test"]:
-            split_data = subset[
-                subset["dataset"] == split
-            ].sort_values("month")
+            split_data = subset[subset["dataset"] == split].sort_values("month")
 
             ax.plot(
                 split_data["month"],
@@ -298,14 +285,10 @@ def plot_monthly_shift(results: pd.DataFrame) -> None:
 def plot_location_shift(results: pd.DataFrame) -> None:
     """Plot Test SMD by location for selected features."""
     features = [
-        feature
-        for feature in PLOT_FEATURES
-        if feature in results["feature"].unique()
+        feature for feature in PLOT_FEATURES if feature in results["feature"].unique()
     ]
 
-    test_results = results[
-        results["dataset"] == "test"
-    ]
+    test_results = results[results["dataset"] == "test"]
 
     fig, axes = plt.subplots(
         len(features),
@@ -317,9 +300,9 @@ def plot_location_shift(results: pd.DataFrame) -> None:
         axes = [axes]
 
     for ax, feature in zip(axes, features):
-        subset = test_results[
-            test_results["feature"] == feature
-        ].sort_values("location")
+        subset = test_results[test_results["feature"] == feature].sort_values(
+            "location"
+        )
 
         ax.bar(
             subset["location"].astype(str),
@@ -355,11 +338,7 @@ def main() -> None:
     dataframe = load_datasets()
 
     print("\n========== DATASET SUMMARY ==========")
-    print(
-        dataframe.groupby("dataset", observed=True)
-        .size()
-        .to_string()
-    )
+    print(dataframe.groupby("dataset", observed=True).size().to_string())
 
     print("\nSaving monthly feature statistics...")
     save_monthly_statistics(dataframe)
@@ -393,9 +372,7 @@ def main() -> None:
         ["month", "location"],
     )
 
-    month_location_path = (
-        OUTPUT_DIR / "feature_shift_by_month_location.csv"
-    )
+    month_location_path = OUTPUT_DIR / "feature_shift_by_month_location.csv"
     month_location_shift.to_csv(
         month_location_path,
         index=False,
@@ -408,18 +385,16 @@ def main() -> None:
 
     print("\n========== TEST MONTHLY SHIFT SUMMARY ==========")
     print(
-        monthly_shift[
-            monthly_shift["dataset"] == "test"
-        ][["month", "feature", "smd"]]
+        monthly_shift[monthly_shift["dataset"] == "test"][["month", "feature", "smd"]]
         .sort_values(["month", "feature"])
         .to_string(index=False)
     )
 
     print("\n========== TEST LOCATION SHIFT SUMMARY ==========")
     print(
-        location_shift[
-            location_shift["dataset"] == "test"
-        ][["location", "feature", "smd"]]
+        location_shift[location_shift["dataset"] == "test"][
+            ["location", "feature", "smd"]
+        ]
         .sort_values(["location", "feature"])
         .to_string(index=False)
     )

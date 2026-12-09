@@ -1,9 +1,7 @@
-
 """Tune Random Forest hyperparameters using chronological cross-validation."""
 
 import numpy as np
 import pandas as pd
-
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.model_selection import RandomizedSearchCV, TimeSeriesSplit
 
@@ -46,9 +44,7 @@ def create_time_series_splits(
         fold_train_times = unique_times[train_time_idx]
         fold_validation_times = unique_times[validation_time_idx]
 
-        fold_train_idx = np.flatnonzero(
-            np.isin(time_values, fold_train_times)
-        )
+        fold_train_idx = np.flatnonzero(np.isin(time_values, fold_train_times))
         fold_validation_idx = np.flatnonzero(
             np.isin(time_values, fold_validation_times)
         )
