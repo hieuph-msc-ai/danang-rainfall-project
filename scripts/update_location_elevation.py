@@ -1,4 +1,5 @@
 """Fetch elevation data for a given latitude and longitude."""
+
 import requests
 
 from app.database.connection import session_local
