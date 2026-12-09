@@ -8,3 +8,6 @@ numpy>=2.0
 matplotlib>=3.9
 seaborn>=0.13
 scipy
+scikit-learn
+joblib
+xgboost

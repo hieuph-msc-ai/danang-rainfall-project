@@ -14,27 +14,33 @@ from ml.config import (
 from ml.feature_engineering import build_features
 
 
-TRAIN_END = pd.Timestamp(TRAIN_END, tz=TIMEZONE)
-VALIDATION_END = pd.Timestamp(VALIDATION_END, tz=TIMEZONE)
+TRAIN_END_TIMESTAMP = pd.Timestamp(TRAIN_END, tz=TIMEZONE)
+VALIDATION_END_TIMESTAMP = pd.Timestamp(
+    VALIDATION_END,
+    tz=TIMEZONE,
+)
 
 def split_dataset(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """Split data chronologically into train, validation, and test sets."""
 
-    train_df = df[df[TIME_COLUMN] < TRAIN_END].copy()
-
-    validation_df = df[
-        (df[TIME_COLUMN] >= TRAIN_END)
-        & (df[TIME_COLUMN] < VALIDATION_END)
+    train_df = df[
+        df[TIME_COLUMN] < TRAIN_END_TIMESTAMP
     ].copy()
 
-    test_df = df[df[TIME_COLUMN] >= VALIDATION_END].copy()
+    validation_df = df[
+        (df[TIME_COLUMN] >= TRAIN_END_TIMESTAMP)
+        & (df[TIME_COLUMN] < VALIDATION_END_TIMESTAMP)
+    ].copy()
+
+    test_df = df[
+        df[TIME_COLUMN] >= VALIDATION_END_TIMESTAMP
+    ].copy()
 
     return {
         "train": train_df,
         "validation": validation_df,
         "test": test_df,
     }
-
 
 def validate_dataset(df: pd.DataFrame) -> None:
     """Validate required columns and missing values."""
@@ -58,7 +64,14 @@ def validate_dataset(df: pd.DataFrame) -> None:
 def save_splits(splits: dict[str, pd.DataFrame]) -> None:
     """Save the prepared datasets to CSV files."""
 
-    output_columns = [TIME_COLUMN] + FEATURE_COLUMNS + [TARGET_COLUMN]
+    metadata_columns = ["location_id", "location_name"]
+
+    output_columns = (
+        [TIME_COLUMN]
+        + metadata_columns
+        + FEATURE_COLUMNS
+        + [TARGET_COLUMN]
+    )
 
     for name, split_df in splits.items():
         output_path = OUTPUT_DIR / f"{name}.csv"
@@ -70,7 +83,6 @@ def save_splits(splits: dict[str, pd.DataFrame]) -> None:
 
         print(f"{name.capitalize()}: {len(split_df):,} records")
         print(f"Saved: {output_path}")
-
 
 def main() -> None:
     """Run the preprocessing pipeline."""
