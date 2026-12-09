@@ -78,3 +78,9 @@ FEATURE_COLUMNS = (
     + RAINFALL_FEATURES
     + LOCATION_FEATURES
 )
+
+# Rainfall thresholds (mm/hour)
+RAINFALL_THRESHOLDS = [1, 10, 25, 50]
+
+# Dataset splits
+DATASET_SPLITS = ["train", "validation", "test"]
