@@ -11,3 +11,4 @@ scipy
 scikit-learn
 joblib
 xgboost
+torch
