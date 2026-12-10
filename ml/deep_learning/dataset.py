@@ -4,14 +4,15 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
-from ml.config import TARGET_COLUMN, TIME_COLUMN
 from ml.feature_engineering import build_features
 
-from ml.deep_learning.config import (
+from ml.config import (
     DL_FEATURE_COLUMNS,
-    DL_OUTPUT_DIR,
-    DL_SCALER_DIR,
+    DEEP_LEARNING_OUTPUT_DIR,
+    DEEP_LEARNING_SCALER_OUTPUT_DIR,
     LOOKBACK,
+    TARGET_COLUMN,
+    TIME_COLUMN,
     TRAIN_END_TIMESTAMP,
     VALIDATION_END_TIMESTAMP,
 )
@@ -60,7 +61,7 @@ def fit_scaler(df: pd.DataFrame) -> StandardScaler:
     scaler = StandardScaler()
     scaler.fit(train_observations[DL_FEATURE_COLUMNS])
 
-    scaler_path = DL_SCALER_DIR / "standard_scaler.joblib"
+    scaler_path = DEEP_LEARNING_SCALER_OUTPUT_DIR / "standard_scaler.joblib"
     joblib.dump(scaler, scaler_path)
 
     print(f"Scaler fitted on {len(train_observations):,} observations.")
@@ -180,7 +181,7 @@ def main() -> None:
 
     # Save metadata for traceability.
     for split_name, split_data in datasets.items():
-        metadata_path = DL_OUTPUT_DIR / f"{split_name}_sequence_metadata.csv"
+        metadata_path = DEEP_LEARNING_OUTPUT_DIR / f"{split_name}_sequence_metadata.csv"
         split_data["metadata"].to_csv(metadata_path, index=False)
 
     print("\nSequence preparation completed successfully.")

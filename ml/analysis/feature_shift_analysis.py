@@ -6,17 +6,15 @@ import pandas as pd
 from scipy.stats import wasserstein_distance
 
 from ml.config import (
-    TRAIN_END,
-    VALIDATION_END,
-    OUTPUT_DIR,
-    WEATHER_FEATURES,
-    WIND_FEATURES,
-    RAINFALL_FEATURES,
+    EDA_OUTPUT_DIR,
+    DISTRIBUTION_FEATURES,
+    TRAIN_END_TIMESTAMP,
+    VALIDATION_END_TIMESTAMP,
 )
 from ml.feature_engineering import build_features
 
 
-FEATURES = WEATHER_FEATURES + WIND_FEATURES + RAINFALL_FEATURES
+FEATURES = DISTRIBUTION_FEATURES
 
 PLOT_FEATURES = [
     "relative_humidity_2m",
@@ -35,21 +33,16 @@ def load_datasets() -> pd.DataFrame:
 
     df["target_datetime"] = pd.to_datetime(df["target_datetime"])
 
-    train_end = pd.Timestamp(TRAIN_END, tz="Asia/Ho_Chi_Minh")
-    validation_end = pd.Timestamp(
-        VALIDATION_END,
-        tz="Asia/Ho_Chi_Minh",
-    )
-
     df["dataset"] = "test"
 
     df.loc[
-        df["target_datetime"] < train_end,
+        df["target_datetime"] < TRAIN_END_TIMESTAMP,
         "dataset",
     ] = "train"
 
     df.loc[
-        (df["target_datetime"] >= train_end) & (df["target_datetime"] < validation_end),
+        (df["target_datetime"] >= TRAIN_END_TIMESTAMP)
+        & (df["target_datetime"] < VALIDATION_END_TIMESTAMP),
         "dataset",
     ] = "validation"
 
@@ -193,7 +186,7 @@ def save_monthly_statistics(dataframe: pd.DataFrame) -> None:
             )
 
     output = pd.DataFrame(results)
-    path = OUTPUT_DIR / "feature_statistics_by_month.csv"
+    path = EDA_OUTPUT_DIR / "feature_statistics_by_month.csv"
     output.to_csv(path, index=False)
 
     print(f"Monthly statistics saved: {path}")
@@ -224,7 +217,7 @@ def save_location_statistics(dataframe: pd.DataFrame) -> None:
             )
 
     output = pd.DataFrame(results)
-    path = OUTPUT_DIR / "feature_statistics_by_location.csv"
+    path = EDA_OUTPUT_DIR / "feature_statistics_by_location.csv"
     output.to_csv(path, index=False)
 
     print(f"Location statistics saved: {path}")
@@ -275,7 +268,7 @@ def plot_monthly_shift(results: pd.DataFrame) -> None:
     )
     fig.tight_layout()
 
-    path = OUTPUT_DIR / "feature_shift_by_month.png"
+    path = EDA_OUTPUT_DIR / "feature_shift_by_month.png"
     fig.savefig(path, dpi=300, bbox_inches="tight")
     plt.close(fig)
 
@@ -325,7 +318,7 @@ def plot_location_shift(results: pd.DataFrame) -> None:
     )
     fig.tight_layout()
 
-    path = OUTPUT_DIR / "feature_shift_by_location.png"
+    path = EDA_OUTPUT_DIR / "feature_shift_by_location.png"
     fig.savefig(path, dpi=300, bbox_inches="tight")
     plt.close(fig)
 
@@ -352,7 +345,7 @@ def main() -> None:
         ["month"],
     )
 
-    monthly_path = OUTPUT_DIR / "feature_shift_by_month.csv"
+    monthly_path = EDA_OUTPUT_DIR / "feature_shift_by_month.csv"
     monthly_shift.to_csv(monthly_path, index=False)
     print(f"Monthly shift saved: {monthly_path}")
 
@@ -362,7 +355,7 @@ def main() -> None:
         ["location"],
     )
 
-    location_path = OUTPUT_DIR / "feature_shift_by_location.csv"
+    location_path = EDA_OUTPUT_DIR / "feature_shift_by_location.csv"
     location_shift.to_csv(location_path, index=False)
     print(f"Location shift saved: {location_path}")
 
@@ -372,7 +365,7 @@ def main() -> None:
         ["month", "location"],
     )
 
-    month_location_path = OUTPUT_DIR / "feature_shift_by_month_location.csv"
+    month_location_path = EDA_OUTPUT_DIR / "feature_shift_by_month_location.csv"
     month_location_shift.to_csv(
         month_location_path,
         index=False,

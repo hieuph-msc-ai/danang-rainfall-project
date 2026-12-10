@@ -2,7 +2,7 @@
 
 from sklearn.ensemble import RandomForestRegressor
 
-from ml.config import RANDOM_FOREST_PARAMS
+from ml.config import RANDOM_FOREST_OUTPUT_DIR, RANDOM_FOREST_PARAMS
 from ml.training.common import (
     create_predictions,
     evaluate_model,
@@ -59,6 +59,7 @@ def main():
         results=results,
         predictions=prediction_df,
         experiment_name=MODEL_NAME,
+        output_dir=RANDOM_FOREST_OUTPUT_DIR,
         feature_importance=importance_df,
     )
 

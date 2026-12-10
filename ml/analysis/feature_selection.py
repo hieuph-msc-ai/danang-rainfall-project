@@ -4,7 +4,12 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import pandas as pd
 
-from ml.config import OUTPUT_DIR, FEATURE_COLUMNS, TARGET_COLUMN, CORRELATION_THRESHOLD
+from ml.config import (
+    EDA_OUTPUT_DIR,
+    FEATURE_COLUMNS,
+    TARGET_COLUMN,
+    CORRELATION_THRESHOLD,
+)
 from ml.training.common import load_datasets
 
 
@@ -22,7 +27,7 @@ def main():
 
     correlation = feature_df.corr(method="pearson")
 
-    correlation.to_csv(OUTPUT_DIR / "feature_correlation.csv")
+    correlation.to_csv(EDA_OUTPUT_DIR / "feature_correlation.csv")
 
     # Identify highly correlated feature pairs.
     feature_corr = correlation.loc[
@@ -54,7 +59,7 @@ def main():
     pairs_df = pd.DataFrame(pairs)
 
     pairs_df.to_csv(
-        OUTPUT_DIR / "high_correlation_pairs.csv",
+        EDA_OUTPUT_DIR / "high_correlation_pairs.csv",
         index=False,
     )
 
@@ -85,7 +90,7 @@ def main():
     plt.tight_layout()
 
     plt.savefig(
-        OUTPUT_DIR / "feature_correlation_heatmap.png",
+        EDA_OUTPUT_DIR / "feature_correlation_heatmap.png",
         dpi=300,
     )
 

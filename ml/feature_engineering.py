@@ -8,6 +8,7 @@ from ml.config import (
     RAIN_LAGS,
     RAIN_ROLLING_WINDOWS,
     FEATURE_COLUMNS,
+    RAINFALL_FEATURES,
     TARGET_COLUMN,
     TIME_COLUMN,
 )
@@ -119,12 +120,11 @@ def build_features() -> pd.DataFrame:
     df = create_rainfall_features(df)
     df = create_target(df)
 
-    # Remove rows without sufficient historical data or target.
+    # Keep rows only when the target and selected rainfall history exist.
     df = df.dropna(
         subset=[
-            "target_rain",
-            *[f"rain_lag_{lag}" for lag in RAIN_LAGS],
-            *[f"rain_rolling_sum_{window}h" for window in [3, 6, 12]],
+            TARGET_COLUMN,
+            *RAINFALL_FEATURES,
         ]
     ).reset_index(drop=True)
 

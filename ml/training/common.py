@@ -9,8 +9,8 @@ from sklearn.metrics import (
 )
 
 from ml.config import (
+    DATASET_OUTPUT_DIR,
     FEATURE_COLUMNS,
-    OUTPUT_DIR,
     TARGET_COLUMN,
     TIME_COLUMN,
 )
@@ -18,8 +18,8 @@ from ml.config import (
 
 def load_datasets() -> tuple[pd.DataFrame, pd.DataFrame]:
     """Load and sort training and validation datasets."""
-    train_df = pd.read_csv(OUTPUT_DIR / "train.csv")
-    validation_df = pd.read_csv(OUTPUT_DIR / "validation.csv")
+    train_df = pd.read_csv(DATASET_OUTPUT_DIR / "train.csv")
+    validation_df = pd.read_csv(DATASET_OUTPUT_DIR / "validation.csv")
 
     for df in (train_df, validation_df):
         df[TIME_COLUMN] = pd.to_datetime(df[TIME_COLUMN], utc=True)
@@ -83,29 +83,30 @@ def save_experiment_results(
     results: dict,
     predictions: pd.DataFrame,
     experiment_name: str,
+    output_dir,
     feature_importance: pd.DataFrame | None = None,
 ) -> None:
     """Save model, metrics, predictions, and optional feature importance."""
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     pd.DataFrame([results]).to_csv(
-        OUTPUT_DIR / f"{experiment_name}_results.csv",
+        output_dir / f"{experiment_name}_results.csv",
         index=False,
     )
 
     predictions.to_csv(
-        OUTPUT_DIR / f"{experiment_name}_validation_predictions.csv",
+        output_dir / f"{experiment_name}_validation_predictions.csv",
         index=False,
     )
 
     joblib.dump(
         model,
-        OUTPUT_DIR / f"{experiment_name}.joblib",
+        output_dir / f"{experiment_name}.joblib",
     )
 
     if feature_importance is not None:
         feature_importance.to_csv(
-            OUTPUT_DIR / f"{experiment_name}_feature_importance.csv",
+            output_dir / f"{experiment_name}_feature_importance.csv",
             index=False,
         )
 

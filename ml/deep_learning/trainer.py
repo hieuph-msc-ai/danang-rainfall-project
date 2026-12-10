@@ -14,10 +14,18 @@ from sklearn.metrics import (
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from ml.deep_learning.config import (
+from ml.config import (
+    BATCH_SIZE,
     DL_FEATURE_COLUMNS,
-    DL_MODEL_DIR,
-    DL_OUTPUT_DIR,
+    DEEP_LEARNING_MODEL_OUTPUT_DIR,
+    DEEP_LEARNING_OUTPUT_DIR,
+    DROPOUT,
+    EARLY_STOPPING_PATIENCE,
+    HIDDEN_SIZE,
+    LEARNING_RATE,
+    MAX_EPOCHS,
+    NUM_LAYERS,
+    RANDOM_SEED,
 )
 from ml.deep_learning.dataset import (
     create_sequences,
@@ -26,18 +34,6 @@ from ml.deep_learning.dataset import (
 )
 from ml.deep_learning.models.gru import GRURegressor
 from ml.deep_learning.models.lstm import LSTMRegressor
-
-
-# Training configuration
-RANDOM_SEED = 42
-BATCH_SIZE = 256
-LEARNING_RATE = 0.001
-MAX_EPOCHS = 100
-EARLY_STOPPING_PATIENCE = 10
-
-HIDDEN_SIZE = 64
-NUM_LAYERS = 2
-DROPOUT = 0.2
 
 
 def set_seed(seed: int = RANDOM_SEED) -> None:
@@ -243,7 +239,7 @@ def train_model(model_name: str) -> None:
     best_state = None
     epochs_without_improvement = 0
 
-    checkpoint_path = DL_MODEL_DIR / f"{model_name}_best.pth"
+    checkpoint_path = DEEP_LEARNING_MODEL_OUTPUT_DIR / f"{model_name}_best.pth"
 
     print(f"\n========== TRAINING {model_name.upper()} ==========")
 
@@ -333,9 +329,7 @@ def train_model(model_name: str) -> None:
         print(f"{metric_name}: {value:.4f}")
 
     # Save validation metrics.
-    metrics_path = (
-        DL_OUTPUT_DIR / f"{model_name}_validation_metrics.csv"
-    )
+    metrics_path = DEEP_LEARNING_OUTPUT_DIR / f"{model_name}_validation_metrics.csv"
 
     pd.DataFrame([metrics]).to_csv(
         metrics_path,
@@ -348,7 +342,7 @@ def train_model(model_name: str) -> None:
     metadata["predicted_rain"] = np.clip(predictions, 0, None)
 
     predictions_path = (
-        DL_OUTPUT_DIR / f"{model_name}_validation_predictions.csv"
+        DEEP_LEARNING_OUTPUT_DIR / f"{model_name}_validation_predictions.csv"
     )
 
     metadata.to_csv(predictions_path, index=False)

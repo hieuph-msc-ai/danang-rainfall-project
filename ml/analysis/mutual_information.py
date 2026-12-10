@@ -5,9 +5,10 @@ import matplotlib.pyplot as plt
 from sklearn.feature_selection import mutual_info_regression
 
 from ml.config import (
-    OUTPUT_DIR,
+    EDA_OUTPUT_DIR,
     FEATURE_COLUMNS,
     TARGET_COLUMN,
+    RANDOM_STATE,
 )
 from ml.training.common import load_datasets
 
@@ -30,7 +31,7 @@ def main():
         y,
         discrete_features=False,
         n_neighbors=5,
-        random_state=42,
+        random_state=RANDOM_STATE,
         n_jobs=-1,
     )
 
@@ -47,7 +48,7 @@ def main():
     ).reset_index(drop=True)
 
     result.to_csv(
-        OUTPUT_DIR / "mutual_information.csv",
+        EDA_OUTPUT_DIR / "mutual_information.csv",
         index=False,
     )
 
@@ -73,15 +74,15 @@ def main():
     plt.tight_layout()
 
     plt.savefig(
-        OUTPUT_DIR / "mutual_information.png",
+        EDA_OUTPUT_DIR / "mutual_information.png",
         dpi=300,
     )
 
     plt.close()
 
     print("\nSaved:")
-    print(OUTPUT_DIR / "mutual_information.csv")
-    print(OUTPUT_DIR / "mutual_information.png")
+    print(EDA_OUTPUT_DIR / "mutual_information.csv")
+    print(EDA_OUTPUT_DIR / "mutual_information.png")
 
     print("\nMutual Information analysis completed.")
 

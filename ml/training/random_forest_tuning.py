@@ -6,7 +6,7 @@ from sklearn.ensemble import RandomForestRegressor
 from sklearn.model_selection import RandomizedSearchCV, TimeSeriesSplit
 
 from ml.config import (
-    OUTPUT_DIR,
+    RANDOM_FOREST_OUTPUT_DIR,
     TIME_COLUMN,
     RANDOM_STATE,
     N_SPLITS,
@@ -138,17 +138,18 @@ def main():
         results=results,
         predictions=prediction_df,
         experiment_name=MODEL_NAME,
+        output_dir=RANDOM_FOREST_OUTPUT_DIR,
         feature_importance=importance_df,
     )
 
     search_results = pd.DataFrame(search.cv_results_)
     search_results.to_csv(
-        OUTPUT_DIR / "random_forest_search_results.csv",
+        RANDOM_FOREST_OUTPUT_DIR / "random_forest_search_results.csv",
         index=False,
     )
 
     print("\nSaved search results:")
-    print(OUTPUT_DIR / "random_forest_search_results.csv")
+    print(RANDOM_FOREST_OUTPUT_DIR / "random_forest_search_results.csv")
 
     print("\nRandom Forest tuning completed successfully.")
 
