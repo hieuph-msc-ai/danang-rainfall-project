@@ -11,7 +11,7 @@ from ml.training.common import (
     print_results,
     save_experiment_results,
 )
-from ml.config import XGBOOST_PARAMETERS
+from ml.config import XGBOOST_OUTPUT_DIR, XGBOOST_PARAMETERS
 
 
 MODEL_NAME = "xgboost"
@@ -60,6 +60,7 @@ def main():
         results=results,
         predictions=prediction_df,
         experiment_name=MODEL_NAME,
+        output_dir=XGBOOST_OUTPUT_DIR,
         feature_importance=importance_df,
     )
 

@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from ml.config import OUTPUT_DIR
+from ml.config import BASELINE_OUTPUT_DIR
 from ml.training.common import (
     evaluate_model,
     load_datasets,
@@ -66,7 +66,7 @@ def main():
 
     results_df = pd.DataFrame(results)
 
-    output_path = OUTPUT_DIR / "baseline_results.csv"
+    output_path = BASELINE_OUTPUT_DIR / "baseline_results.csv"
     results_df.to_csv(output_path, index=False)
 
     print(f"\nSaved baseline results: {output_path}")

@@ -6,14 +6,16 @@ import pandas as pd
 from sklearn.inspection import permutation_importance
 
 from ml.config import (
-    OUTPUT_DIR,
+    EDA_OUTPUT_DIR,
+    RANDOM_FOREST_OUTPUT_DIR,
     FEATURE_COLUMNS,
     TARGET_COLUMN,
+    RANDOM_STATE,
 )
 from ml.training.common import load_datasets
 
 
-MODEL_PATH = OUTPUT_DIR / "random_forest.joblib"
+MODEL_PATH = RANDOM_FOREST_OUTPUT_DIR / "random_forest.joblib"
 
 
 def main():
@@ -37,7 +39,7 @@ def main():
         y_val,
         scoring="neg_mean_absolute_error",
         n_repeats=5,
-        random_state=42,
+        random_state=RANDOM_STATE,
         n_jobs=-1,
     )
 
@@ -55,7 +57,7 @@ def main():
     ).reset_index(drop=True)
 
     importance_df.to_csv(
-        OUTPUT_DIR / "permutation_importance.csv",
+        EDA_OUTPUT_DIR / "permutation_importance.csv",
         index=False,
     )
 
@@ -83,15 +85,15 @@ def main():
     plt.tight_layout()
 
     plt.savefig(
-        OUTPUT_DIR / "permutation_importance.png",
+        EDA_OUTPUT_DIR / "permutation_importance.png",
         dpi=300,
     )
 
     plt.close()
 
     print("\nSaved:")
-    print(OUTPUT_DIR / "permutation_importance.csv")
-    print(OUTPUT_DIR / "permutation_importance.png")
+    print(EDA_OUTPUT_DIR / "permutation_importance.csv")
+    print(EDA_OUTPUT_DIR / "permutation_importance.png")
 
     print("\nPermutation Importance completed.")
 

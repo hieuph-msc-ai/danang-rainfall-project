@@ -1,4 +1,3 @@
-
 """Compare validation predictions across four rainfall models."""
 
 import numpy as np
@@ -9,26 +8,22 @@ from sklearn.metrics import (
     mean_squared_error,
     r2_score,
 )
-
-from ml.config import OUTPUT_DIR
-from ml.deep_learning.config import DL_OUTPUT_DIR
+from ml.config import (
+    DEEP_LEARNING_OUTPUT_DIR,
+    RANDOM_FOREST_OUTPUT_DIR,
+    XGBOOST_OUTPUT_DIR,
+)
 
 
 KEY_COLUMNS = ["location_id", "target_datetime"]
 
 PREDICTION_FILES = {
     "random_forest": (
-        OUTPUT_DIR / "random_forest_validation_predictions.csv"
+        RANDOM_FOREST_OUTPUT_DIR / "random_forest_validation_predictions.csv"
     ),
-    "xgboost": (
-        OUTPUT_DIR / "xgboost_validation_predictions.csv"
-    ),
-    "lstm": (
-        DL_OUTPUT_DIR / "lstm_validation_predictions.csv"
-    ),
-    "gru": (
-        DL_OUTPUT_DIR / "gru_validation_predictions.csv"
-    ),
+    "xgboost": (XGBOOST_OUTPUT_DIR / "xgboost_validation_predictions.csv"),
+    "lstm": (DEEP_LEARNING_OUTPUT_DIR / "lstm_validation_predictions.csv"),
+    "gru": (DEEP_LEARNING_OUTPUT_DIR / "gru_validation_predictions.csv"),
 }
 
 
@@ -49,9 +44,7 @@ def load_predictions(model_name: str, path) -> pd.DataFrame:
     missing = set(required) - set(df.columns)
 
     if missing:
-        raise ValueError(
-            f"{model_name}: missing columns {sorted(missing)}"
-        )
+        raise ValueError(f"{model_name}: missing columns {sorted(missing)}")
 
     df = df[required].copy()
 
@@ -63,9 +56,7 @@ def load_predictions(model_name: str, path) -> pd.DataFrame:
     )
 
     if df.duplicated(KEY_COLUMNS).any():
-        raise ValueError(
-            f"{model_name}: duplicated evaluation keys found."
-        )
+        raise ValueError(f"{model_name}: duplicated evaluation keys found.")
 
     df = df.rename(
         columns={
@@ -134,23 +125,16 @@ def main() -> None:
         unmatched = merged["_merge"] != "both"
 
         if unmatched.any():
-            print(
-                f"\nERROR: {model_name} does not have the same "
-                "evaluation samples."
-            )
+            print(f"\nERROR: {model_name} does not have the same evaluation samples.")
             print(merged.loc[unmatched, KEY_COLUMNS + ["_merge"]].head(10))
-            raise ValueError(
-                f"{model_name}: validation sample keys do not match."
-            )
+            raise ValueError(f"{model_name}: validation sample keys do not match.")
 
         merged = merged.drop(columns="_merge")
 
     print("\nAll four models have identical evaluation keys.")
 
     # Verify that actual rainfall values are identical.
-    actual_columns = [
-        f"actual_{name}" for name in PREDICTION_FILES
-    ]
+    actual_columns = [f"actual_{name}" for name in PREDICTION_FILES]
 
     reference = merged[actual_columns[0]].to_numpy()
 
@@ -163,9 +147,7 @@ def main() -> None:
             rtol=0,
             atol=1e-6,
         ):
-            raise ValueError(
-                f"Actual rainfall mismatch: {column}"
-            )
+            raise ValueError(f"Actual rainfall mismatch: {column}")
 
     print("Actual rainfall values are identical.")
 
@@ -175,16 +157,16 @@ def main() -> None:
     results = []
 
     for model_name in PREDICTION_FILES:
-        y_pred = merged[
-            f"predicted_{model_name}"
-        ].to_numpy()
+        y_pred = merged[f"predicted_{model_name}"].to_numpy()
 
         metrics = calculate_metrics(y_true, y_pred)
 
-        results.append({
-            "model": model_name,
-            **metrics,
-        })
+        results.append(
+            {
+                "model": model_name,
+                **metrics,
+            }
+        )
 
     results_df = pd.DataFrame(results)
 
@@ -200,9 +182,7 @@ def main() -> None:
 
     print("\n", results_df.to_string(index=False))
 
-    output_path = (
-        DL_OUTPUT_DIR / "validation_model_comparison.csv"
-    )
+    output_path = DEEP_LEARNING_OUTPUT_DIR / "validation_model_comparison.csv"
 
     results_df.to_csv(output_path, index=False)
 

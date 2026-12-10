@@ -7,15 +7,12 @@ from scipy.stats import wasserstein_distance
 
 from ml.config import (
     DATASET_SPLITS,
-    OUTPUT_DIR,
+    DATASET_OUTPUT_DIR as DATASET_DIR,
+    EDA_OUTPUT_DIR,
+    DISTRIBUTION_FEATURES,
     RAINFALL_FEATURES,
-    WEATHER_FEATURES,
-    WIND_FEATURES,
 )
 
-
-# Features used for distribution analysis.
-DISTRIBUTION_FEATURES = WEATHER_FEATURES + WIND_FEATURES + RAINFALL_FEATURES
 
 # Features selected for visualization.
 PLOT_FEATURES = [
@@ -35,8 +32,6 @@ LOG_FEATURES = {
     "rain",
     *RAINFALL_FEATURES,
 }
-
-DATASET_DIR = OUTPUT_DIR
 
 
 def load_datasets() -> dict[str, pd.DataFrame]:
@@ -224,7 +219,7 @@ def plot_feature_distributions(
     )
     fig.tight_layout()
 
-    output_path = OUTPUT_DIR / "feature_distribution.png"
+    output_path = EDA_OUTPUT_DIR / "feature_distribution.png"
     fig.savefig(output_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
 
@@ -245,7 +240,7 @@ def main() -> None:
     print("\nCalculating descriptive statistics...")
     statistics = calculate_statistics(datasets, features)
 
-    statistics_path = OUTPUT_DIR / "feature_statistics.csv"
+    statistics_path = EDA_OUTPUT_DIR / "feature_statistics.csv"
     statistics.to_csv(statistics_path, index=False)
 
     print(f"Statistics saved: {statistics_path}")
@@ -253,7 +248,7 @@ def main() -> None:
     print("\nCalculating distribution shift...")
     shift = calculate_distribution_shift(datasets, features)
 
-    shift_path = OUTPUT_DIR / "feature_distribution_shift.csv"
+    shift_path = EDA_OUTPUT_DIR / "feature_distribution_shift.csv"
     shift.to_csv(shift_path, index=False)
 
     print(f"Distribution shift saved: {shift_path}")

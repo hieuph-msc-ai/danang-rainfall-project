@@ -5,7 +5,8 @@ import pandas as pd
 
 from ml.config import (
     DATASET_SPLITS,
-    OUTPUT_DIR,
+    DATASET_OUTPUT_DIR,
+    EDA_OUTPUT_DIR,
     RAINFALL_THRESHOLDS,
     TARGET_COLUMN,
 )
@@ -17,7 +18,7 @@ def load_target_data() -> dict[str, pd.Series]:
     target_data = {}
 
     for split_name in DATASET_SPLITS:
-        file_path = OUTPUT_DIR / f"{split_name}.csv"
+        file_path = DATASET_OUTPUT_DIR / f"{split_name}.csv"
 
         if not file_path.exists():
             raise FileNotFoundError(f"Dataset not found: {file_path}")
@@ -114,7 +115,7 @@ def plot_rainfall_ratio(statistics: pd.DataFrame) -> None:
     plt.xticks(rotation=0)
     plt.tight_layout()
 
-    output_path = OUTPUT_DIR / "target_distribution.png"
+    output_path = EDA_OUTPUT_DIR / "target_distribution.png"
     plt.savefig(output_path, dpi=300)
     plt.close()
 
@@ -146,7 +147,7 @@ def plot_positive_rainfall(
     plt.grid(alpha=0.3)
     plt.tight_layout()
 
-    output_path = OUTPUT_DIR / "positive_rainfall_distribution.png"
+    output_path = EDA_OUTPUT_DIR / "positive_rainfall_distribution.png"
     plt.savefig(output_path, dpi=300)
     plt.close()
 
@@ -164,7 +165,7 @@ def main() -> None:
     print(statistics.round(3).to_string(index=False))
 
     statistics.to_csv(
-        OUTPUT_DIR / "target_statistics.csv",
+        EDA_OUTPUT_DIR / "target_statistics.csv",
         index=False,
     )
 
@@ -173,7 +174,7 @@ def main() -> None:
     print(thresholds.round(3).to_string(index=False))
 
     thresholds.to_csv(
-        OUTPUT_DIR / "rainfall_thresholds.csv",
+        EDA_OUTPUT_DIR / "rainfall_thresholds.csv",
         index=False,
     )
 

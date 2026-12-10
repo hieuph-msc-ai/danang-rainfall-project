@@ -1,13 +1,33 @@
 """Configuration for machine learning pipeline."""
 
 from pathlib import Path
+import pandas as pd
 
 # Base directory of the project
 BASE_DIR = Path(__file__).resolve().parents[1]
 
-# Output directory for processed datasets and model artifacts
-OUTPUT_DIR = BASE_DIR / "ml" / "outputs"
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+# Generated artifacts, grouped by purpose.
+OUTPUT_ROOT = BASE_DIR / "ml" / "outputs"
+DATASET_OUTPUT_DIR = OUTPUT_ROOT / "datasets"
+EDA_OUTPUT_DIR = OUTPUT_ROOT / "eda"
+BASELINE_OUTPUT_DIR = OUTPUT_ROOT / "baseline"
+RANDOM_FOREST_OUTPUT_DIR = OUTPUT_ROOT / "random_forest"
+XGBOOST_OUTPUT_DIR = OUTPUT_ROOT / "xgboost"
+DEEP_LEARNING_OUTPUT_DIR = OUTPUT_ROOT / "deep_learning"
+DEEP_LEARNING_MODEL_OUTPUT_DIR = DEEP_LEARNING_OUTPUT_DIR / "models"
+DEEP_LEARNING_SCALER_OUTPUT_DIR = DEEP_LEARNING_OUTPUT_DIR / "scalers"
+
+for output_dir in (
+    DATASET_OUTPUT_DIR,
+    EDA_OUTPUT_DIR,
+    BASELINE_OUTPUT_DIR,
+    RANDOM_FOREST_OUTPUT_DIR,
+    XGBOOST_OUTPUT_DIR,
+    DEEP_LEARNING_OUTPUT_DIR,
+    DEEP_LEARNING_MODEL_OUTPUT_DIR,
+    DEEP_LEARNING_SCALER_OUTPUT_DIR,
+):
+    output_dir.mkdir(parents=True, exist_ok=True)
 
 # Feature engineering configuration
 RAIN_LAGS = [1, 3, 6, 12, 24]
@@ -21,6 +41,8 @@ TIMEZONE = "Asia/Ho_Chi_Minh"
 # Chronological split configuration
 TRAIN_END = "2025-01-01"
 VALIDATION_END = "2026-01-01"
+TRAIN_END_TIMESTAMP = pd.Timestamp(TRAIN_END, tz=TIMEZONE)
+VALIDATION_END_TIMESTAMP = pd.Timestamp(VALIDATION_END, tz=TIMEZONE)
 
 # Feature columns for model training
 WEATHER_FEATURES = [
@@ -71,11 +93,33 @@ FEATURE_COLUMNS = (
     + LOCATION_FEATURES
 )
 
+# Features used by the LSTM and GRU sequence models.
+DL_FEATURE_COLUMNS = (
+    WEATHER_FEATURES + WIND_FEATURES + TIME_FEATURES + LOCATION_FEATURES
+)
+
+# Shared feature set for distribution and shift analysis.
+DISTRIBUTION_FEATURES = WEATHER_FEATURES + WIND_FEATURES + RAINFALL_FEATURES
+
 # Rainfall thresholds (mm/hour)
 RAINFALL_THRESHOLDS = [1, 10, 25, 50]
 
 # Dataset splits
 DATASET_SPLITS = ["train", "validation", "test"]
+
+# Shared random seed for reproducible ML experiments.
+RANDOM_STATE = 42
+RANDOM_SEED = RANDOM_STATE
+
+# Deep learning training configuration.
+LOOKBACK = 24
+BATCH_SIZE = 256
+LEARNING_RATE = 0.001
+MAX_EPOCHS = 100
+EARLY_STOPPING_PATIENCE = 10
+HIDDEN_SIZE = 64
+NUM_LAYERS = 2
+DROPOUT = 0.2
 
 # Random Forest model parameters
 RANDOM_FOREST_PARAMS = {
@@ -84,14 +128,13 @@ RANDOM_FOREST_PARAMS = {
     "min_samples_split": 10,
     "min_samples_leaf": 5,
     "max_features": 1.0,
-    "random_state": 42,
+    "random_state": RANDOM_STATE,
     "n_jobs": -1,
 }
 
 # Cross-validation configuration
 N_SPLITS = 3
 N_ITER = 8
-RANDOM_STATE = 42
 
 # Hyperparameter search space for Random Forest
 RANDOM_FOREST_PARAM_DISTRIBUTIONS = {
@@ -112,7 +155,7 @@ XGBOOST_PARAMETERS = {
     "min_child_weight": 5,
     "objective": "reg:squarederror",
     "eval_metric": "rmse",
-    "random_state": 42,
+    "random_state": RANDOM_STATE,
     "n_jobs": -1,
     "tree_method": "hist",
 }

@@ -4,21 +4,13 @@ import pandas as pd
 
 from ml.config import (
     FEATURE_COLUMNS,
-    OUTPUT_DIR,
+    DATASET_OUTPUT_DIR,
     TARGET_COLUMN,
     TIME_COLUMN,
-    TIMEZONE,
-    TRAIN_END,
-    VALIDATION_END,
+    TRAIN_END_TIMESTAMP,
+    VALIDATION_END_TIMESTAMP,
 )
 from ml.feature_engineering import build_features
-
-
-TRAIN_END_TIMESTAMP = pd.Timestamp(TRAIN_END, tz=TIMEZONE)
-VALIDATION_END_TIMESTAMP = pd.Timestamp(
-    VALIDATION_END,
-    tz=TIMEZONE,
-)
 
 
 def split_dataset(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
@@ -67,7 +59,7 @@ def save_splits(splits: dict[str, pd.DataFrame]) -> None:
     )
 
     for name, split_df in splits.items():
-        output_path = OUTPUT_DIR / f"{name}.csv"
+        output_path = DATASET_OUTPUT_DIR / f"{name}.csv"
 
         split_df[output_columns].to_csv(
             output_path,
