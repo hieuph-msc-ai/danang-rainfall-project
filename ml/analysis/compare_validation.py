@@ -10,12 +10,11 @@ from sklearn.metrics import (
 )
 from ml.config import (
     DEEP_LEARNING_OUTPUT_DIR,
+    EVALUATION_KEY_COLUMNS,
     RANDOM_FOREST_OUTPUT_DIR,
     XGBOOST_OUTPUT_DIR,
 )
 
-
-KEY_COLUMNS = ["location_id", "target_datetime"]
 
 PREDICTION_FILES = {
     "random_forest": (
@@ -36,7 +35,7 @@ def load_predictions(model_name: str, path) -> pd.DataFrame:
     df = pd.read_csv(path)
 
     required = [
-        *KEY_COLUMNS,
+        *EVALUATION_KEY_COLUMNS,
         "actual_rain",
         "predicted_rain",
     ]
@@ -55,7 +54,7 @@ def load_predictions(model_name: str, path) -> pd.DataFrame:
         utc=True,
     )
 
-    if df.duplicated(KEY_COLUMNS).any():
+    if df.duplicated(EVALUATION_KEY_COLUMNS).any():
         raise ValueError(f"{model_name}: duplicated evaluation keys found.")
 
     df = df.rename(
@@ -116,7 +115,7 @@ def main() -> None:
 
         merged = merged.merge(
             df,
-            on=KEY_COLUMNS,
+            on=EVALUATION_KEY_COLUMNS,
             how="outer",
             validate="one_to_one",
             indicator=True,
@@ -126,7 +125,12 @@ def main() -> None:
 
         if unmatched.any():
             print(f"\nERROR: {model_name} does not have the same evaluation samples.")
-            print(merged.loc[unmatched, KEY_COLUMNS + ["_merge"]].head(10))
+            print(
+                merged.loc[
+                    unmatched,
+                    EVALUATION_KEY_COLUMNS + ["_merge"],
+                ].head(10)
+            )
             raise ValueError(f"{model_name}: validation sample keys do not match.")
 
         merged = merged.drop(columns="_merge")

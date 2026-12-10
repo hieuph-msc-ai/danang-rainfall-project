@@ -16,6 +16,12 @@ XGBOOST_OUTPUT_DIR = OUTPUT_ROOT / "xgboost"
 DEEP_LEARNING_OUTPUT_DIR = OUTPUT_ROOT / "deep_learning"
 DEEP_LEARNING_MODEL_OUTPUT_DIR = DEEP_LEARNING_OUTPUT_DIR / "models"
 DEEP_LEARNING_SCALER_OUTPUT_DIR = DEEP_LEARNING_OUTPUT_DIR / "scalers"
+TEST_EVALUATION_OUTPUT_DIR = OUTPUT_ROOT / "test_evaluation"
+TEST_TREE_MODEL_PATHS = {
+    "random_forest": RANDOM_FOREST_OUTPUT_DIR / "random_forest.joblib",
+    "random_forest_tuned": RANDOM_FOREST_OUTPUT_DIR / "random_forest_tuned.joblib",
+    "xgboost": XGBOOST_OUTPUT_DIR / "xgboost.joblib",
+}
 
 for output_dir in (
     DATASET_OUTPUT_DIR,
@@ -26,6 +32,7 @@ for output_dir in (
     DEEP_LEARNING_OUTPUT_DIR,
     DEEP_LEARNING_MODEL_OUTPUT_DIR,
     DEEP_LEARNING_SCALER_OUTPUT_DIR,
+    TEST_EVALUATION_OUTPUT_DIR,
 ):
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -36,6 +43,7 @@ RAIN_ROLLING_WINDOWS = [3, 6, 12, 24]
 # Target configuration
 TARGET_COLUMN = "target_rain"
 TIME_COLUMN = "target_datetime"
+EVALUATION_KEY_COLUMNS = ["location_id", TIME_COLUMN]
 TIMEZONE = "Asia/Ho_Chi_Minh"
 
 # Chronological split configuration
