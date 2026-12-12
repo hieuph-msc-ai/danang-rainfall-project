@@ -5,6 +5,7 @@ from app.collector.api_client import OpenMeteoClient
 from app.collector.validator import WeatherDataValidator
 from app.database.connection import session_local
 from app.database.models import Location
+from app.utils.constant import HOURLY_VARIABLES
 
 
 def test_validator():
@@ -57,16 +58,7 @@ def test_validator():
 
         print("\nMissing values:")
 
-        for variable in [
-            "temperature_2m",
-            "relative_humidity_2m",
-            "precipitation",
-            "rain",
-            "wind_speed_10m",
-            "wind_direction_10m",
-            "surface_pressure",
-            "cloud_cover",
-        ]:
+        for variable in HOURLY_VARIABLES:
             missing_count = sum(record[variable] is None for record in records)
 
             print(f"{variable}: {missing_count}")

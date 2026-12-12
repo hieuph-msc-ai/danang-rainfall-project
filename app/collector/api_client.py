@@ -13,15 +13,21 @@ class OpenMeteoClient:
         self.session = requests.Session()
 
     def get_hourly_weather(
-        self, latitude: float, longitude: float, start_date: date, end_date: date
+        self,
+        latitude: float,
+        longitude: float,
+        start_date: date,
+        end_date: date,
+        hourly_variables: list[str] | None = None,
     ):
         """Fetch hourly weather data from the Open-Meteo API."""
+        variables = hourly_variables or HOURLY_VARIABLES
         params = {
             "latitude": latitude,
             "longitude": longitude,
             "start_date": start_date.isoformat(),
             "end_date": end_date.isoformat(),
-            "hourly": ",".join(HOURLY_VARIABLES),
+            "hourly": ",".join(variables),
             "models": self.model,
             "timezone": "Asia/Ho_Chi_Minh",
             "temperature_unit": "celsius",

@@ -8,9 +8,10 @@ from ml.config import (
     RAIN_LAGS,
     RAIN_ROLLING_WINDOWS,
     FEATURE_COLUMNS,
-    RAINFALL_FEATURES,
     TARGET_COLUMN,
     TIME_COLUMN,
+    WEATHER_FEATURES,
+    WIND_FEATURES,
 )
 
 
@@ -42,15 +43,55 @@ def create_time_features(df: pd.DataFrame) -> pd.DataFrame:
 def create_wind_direction_features(
     df: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Encode wind direction using sine and cosine."""
+    """Encode 10 m and 100 m wind directions using sine and cosine."""
     df = df.copy()
 
-    angle = np.radians(df["wind_direction_10m"])
-
-    df["wind_direction_sin"] = np.sin(angle)
-    df["wind_direction_cos"] = np.cos(angle)
+    for height in ("10m", "100m"):
+        angle = np.radians(df[f"wind_direction_{height}"])
+        prefix = "wind_direction" if height == "10m" else f"wind_direction_{height}"
+        df[f"{prefix}_sin"] = np.sin(angle)
+        df[f"{prefix}_cos"] = np.cos(angle)
 
     return df
+
+
+def collapse_duplicate_grids(df: pd.DataFrame) -> pd.DataFrame:
+    """Keep one row per model grid/hour instead of weighting duplicated sites."""
+    df = df.copy()
+    grid_columns = ["grid_latitude", "grid_longitude"]
+    if df[grid_columns].isna().any().any():
+        raise ValueError("Cannot train unique-grid models with missing grid coordinates.")
+    df["grid_latitude"] = df["grid_latitude"].round(5)
+    df["grid_longitude"] = df["grid_longitude"].round(5)
+    df["grid_id"] = (
+        df["grid_latitude"].astype(str) + "," + df["grid_longitude"].astype(str)
+    )
+
+    duplicate_mask = df.duplicated(["grid_id", "datetime"], keep=False)
+    duplicate_groups = df.loc[duplicate_mask].groupby(["grid_id", "datetime"])
+    rain_conflicts = duplicate_groups["rain"].nunique(dropna=True)
+    conflicts = rain_conflicts[rain_conflicts > 1]
+    if not conflicts.empty:
+        raise ValueError(
+            "Rain differs across locations assigned to the same grid/hour in "
+            f"{len(conflicts):,} cases; resolve target conflicts before training."
+        )
+
+    aggregate_columns = [
+        *WEATHER_FEATURES,
+        *WIND_FEATURES,
+    ]
+    grouped = df.groupby(["grid_id", "datetime"], as_index=False).agg(
+        location_id=("location_id", "min"),
+        location_name=(
+            "location_name",
+            lambda names: ", ".join(sorted(set(names))),
+        ),
+        grid_latitude=("grid_latitude", "first"),
+        grid_longitude=("grid_longitude", "first"),
+        **{column: (column, "mean") for column in aggregate_columns},
+    )
+    return grouped.sort_values(["grid_id", "datetime"]).reset_index(drop=True)
 
 
 def create_rainfall_features(
@@ -59,7 +100,20 @@ def create_rainfall_features(
     """Create lag and rolling rainfall features."""
     df = df.copy()
 
-    grouped_rain = df.groupby("location_id")["rain"]
+    # A row shift is not necessarily one elapsed hour when collection has
+    # missing timestamps. Start a fresh segment after every time gap so lags
+    # and rolling windows always describe consecutive hourly history.
+    grouped_datetime = df.groupby("location_id", sort=False)["datetime"]
+    previous_datetime = grouped_datetime.shift(1)
+    starts_segment = previous_datetime.isna() | (
+        df["datetime"] - previous_datetime != pd.Timedelta(hours=1)
+    )
+    df["_continuity_segment"] = starts_segment.groupby(
+        df["location_id"], sort=False
+    ).cumsum()
+    grouped_rain = df.groupby(
+        ["location_id", "_continuity_segment"], sort=False
+    )["rain"]
 
     # Historical rainfall values before the current timestamp.
     for lag in RAIN_LAGS:
@@ -67,16 +121,14 @@ def create_rainfall_features(
 
     # Rolling windows include the current hour and previous hours.
     for window in RAIN_ROLLING_WINDOWS:
-        df[f"rain_rolling_mean_{window}h"] = df.groupby("location_id")[
-            "rain"
-        ].transform(
+        df[f"rain_rolling_mean_{window}h"] = grouped_rain.transform(
             lambda series: series.rolling(
                 window=window,
                 min_periods=window,
             ).mean()
         )
 
-        df[f"rain_rolling_sum_{window}h"] = df.groupby("location_id")["rain"].transform(
+        df[f"rain_rolling_sum_{window}h"] = grouped_rain.transform(
             lambda series: series.rolling(
                 window=window,
                 min_periods=window,
@@ -115,17 +167,23 @@ def build_features() -> pd.DataFrame:
 
     df = df.sort_values(["location_id", "datetime"]).reset_index(drop=True)
 
-    df = create_time_features(df)
+    if df.duplicated(["location_id", "datetime"]).any():
+        raise ValueError("Duplicate location_id/datetime rows found before feature creation.")
+
     df = create_wind_direction_features(df)
+    location_count = df["location_id"].nunique()
+    df = collapse_duplicate_grids(df)
+    print(
+        f"Training rows collapsed to {df['grid_id'].nunique()} unique grids "
+        f"from {location_count} locations."
+    )
+    df = create_time_features(df)
     df = create_rainfall_features(df)
     df = create_target(df)
 
-    # Keep rows only when the target and selected rainfall history exist.
+    # Keep rows only when the next-hour target and selected model inputs exist.
     df = df.dropna(
-        subset=[
-            TARGET_COLUMN,
-            *RAINFALL_FEATURES,
-        ]
+        subset=[TARGET_COLUMN, *FEATURE_COLUMNS]
     ).reset_index(drop=True)
 
     print(f"Feature records: {len(df):,}")
@@ -136,6 +194,7 @@ def build_features() -> pd.DataFrame:
         TIME_COLUMN,
         "location_id",
         "location_name",
+        "grid_id",
         *FEATURE_COLUMNS,
         TARGET_COLUMN,
     ]

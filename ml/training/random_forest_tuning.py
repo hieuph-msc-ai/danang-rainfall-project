@@ -31,8 +31,12 @@ def create_time_series_splits(
     train_df: pd.DataFrame,
 ) -> list[tuple[np.ndarray, np.ndarray]]:
     """Create chronological folds using unique timestamps."""
-    unique_times = np.sort(train_df[TIME_COLUMN].unique())
-    time_values = train_df[TIME_COLUMN].to_numpy()
+    # Convert timestamps to int64 nanoseconds. `np.isin` on timezone-aware
+    # pandas object arrays becomes quadratic with many unique hourly values.
+    time_values = pd.to_datetime(train_df[TIME_COLUMN], utc=True).astype("int64").to_numpy()
+    if not np.all(time_values[:-1] <= time_values[1:]):
+        raise ValueError("Training rows must be sorted by timestamp before CV.")
+    unique_times = np.unique(time_values)
 
     splitter = TimeSeriesSplit(n_splits=N_SPLITS)
     cv_splits = []
@@ -44,10 +48,17 @@ def create_time_series_splits(
         fold_train_times = unique_times[train_time_idx]
         fold_validation_times = unique_times[validation_time_idx]
 
-        fold_train_idx = np.flatnonzero(np.isin(time_values, fold_train_times))
-        fold_validation_idx = np.flatnonzero(
-            np.isin(time_values, fold_validation_times)
+        # Rows are sorted by timestamp and each fold spans a contiguous time
+        # range, so binary-search boundaries avoid repeated full-array scans.
+        train_end = np.searchsorted(time_values, fold_train_times[-1], side="right")
+        validation_start = np.searchsorted(
+            time_values, fold_validation_times[0], side="left"
         )
+        validation_end = np.searchsorted(
+            time_values, fold_validation_times[-1], side="right"
+        )
+        fold_train_idx = np.arange(train_end)
+        fold_validation_idx = np.arange(validation_start, validation_end)
 
         cv_splits.append((fold_train_idx, fold_validation_idx))
 

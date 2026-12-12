@@ -1,5 +1,6 @@
 """Repository for managing weather data queries."""
 
+from sqlalchemy import bindparam, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 from app.database.models import WeatherData
@@ -47,6 +48,56 @@ class WeatherRepository:
             total_processed += result.rowcount or 0
 
         return total_processed
+
+    def update_existing_weather_fields(
+        self,
+        records: list[dict],
+        fields: list[str],
+        batch_size: int = 1000,
+    ) -> int:
+        """Update selected columns on existing location/time/model rows only."""
+        if not records:
+            return 0
+        if batch_size <= 0:
+            raise ValueError("batch_size phải lớn hơn 0")
+
+        allowed_fields = set(HOURLY_VARIABLES)
+        unknown_fields = set(fields) - allowed_fields
+        if unknown_fields:
+            raise ValueError(f"Unknown weather fields: {sorted(unknown_fields)}")
+
+        table = WeatherData.__table__
+        statement = (
+            update(table)
+            .where(
+                table.c.location_id == bindparam("key_location_id"),
+                table.c.datetime == bindparam("key_datetime"),
+                table.c.model == bindparam("key_model"),
+            )
+            .values(
+                {
+                    field: bindparam(f"value_{field}")
+                    for field in fields
+                }
+            )
+        )
+
+        total_updated = 0
+        for start in range(0, len(records), batch_size):
+            batch = records[start : start + batch_size]
+            parameters = []
+            for record in batch:
+                item = {
+                    "key_location_id": record["location_id"],
+                    "key_datetime": record["datetime"],
+                    "key_model": record["model"],
+                }
+                item.update({f"value_{field}": record[field] for field in fields})
+                parameters.append(item)
+            result = self.db.execute(statement, parameters)
+            total_updated += result.rowcount or 0
+
+        return total_updated
 
     def count_by_location(self, location_id: int) -> int:
         """Count records for a location."""

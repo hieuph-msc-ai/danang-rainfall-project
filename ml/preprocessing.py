@@ -52,7 +52,7 @@ def validate_dataset(df: pd.DataFrame) -> None:
 def save_splits(splits: dict[str, pd.DataFrame]) -> None:
     """Save the prepared datasets to CSV files."""
 
-    metadata_columns = ["location_id", "location_name"]
+    metadata_columns = ["location_id", "location_name", "grid_id"]
 
     output_columns = (
         [TIME_COLUMN] + metadata_columns + FEATURE_COLUMNS + [TARGET_COLUMN]

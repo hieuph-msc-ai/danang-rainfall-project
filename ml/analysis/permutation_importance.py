@@ -40,7 +40,7 @@ def main():
         scoring="neg_mean_absolute_error",
         n_repeats=5,
         random_state=RANDOM_STATE,
-        n_jobs=-1,
+        n_jobs=1,
     )
 
     importance_df = pd.DataFrame(
