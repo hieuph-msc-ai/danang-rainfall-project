@@ -2,6 +2,7 @@
 
 from sqlalchemy import text
 from app.database.connection import Base, engine
+from app.database import models as _models  # Register ORM tables on Base.metadata.
 
 
 def init_database():

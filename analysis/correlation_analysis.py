@@ -8,7 +8,6 @@ import numpy as np
 
 from analysis.data_loader import load_weather_data
 from analysis.config import OUTPUT_DIR, CORRELATION_VARIABLES
-from analysis.data_loader import load_weather_data
 
 
 def calculate_correlation(df: pd.DataFrame, method: str) -> pd.DataFrame:
@@ -142,13 +141,14 @@ def analyze_correlation_by_location(
 
 
 def transform_wind_direction(df: pd.DataFrame) -> pd.DataFrame:
-    """Transform wind direction into sine and cosine components."""
+    """Transform 10 m and 100 m wind directions into sine/cosine components."""
     df = df.copy()
 
-    angle = np.radians(df["wind_direction_10m"])
-
-    df["wind_direction_sin"] = np.sin(angle)
-    df["wind_direction_cos"] = np.cos(angle)
+    for height in ("10m", "100m"):
+        angle = np.radians(df[f"wind_direction_{height}"])
+        prefix = "wind_direction" if height == "10m" else f"wind_direction_{height}"
+        df[f"{prefix}_sin"] = np.sin(angle)
+        df[f"{prefix}_cos"] = np.cos(angle)
 
     return df
 

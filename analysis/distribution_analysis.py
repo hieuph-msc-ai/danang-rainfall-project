@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
+import math
 
 from analysis.config import OUTPUT_DIR, WEATHER_VARIABLES
 from analysis.data_loader import load_weather_data
@@ -19,11 +20,15 @@ def plot_histograms(df: pd.DataFrame) -> None:
 
     # Exclude wind direction because it is a circular variable.
     variables = [
-        column for column in WEATHER_VARIABLES if column != "wind_direction_10m"
+        column
+        for column in WEATHER_VARIABLES
+        if column not in {"wind_direction_10m", "wind_direction_100m"}
     ]
 
-    fig, axes = plt.subplots(4, 2, figsize=(16, 18))
-    axes = axes.flatten()
+    columns = 2
+    rows = math.ceil(len(variables) / columns)
+    fig, axes = plt.subplots(rows, columns, figsize=(16, 4 * rows))
+    axes = np.asarray(axes).reshape(-1)
 
     for index, column in enumerate(variables):
         sns.histplot(
@@ -37,6 +42,9 @@ def plot_histograms(df: pd.DataFrame) -> None:
         axes[index].set_title(f"Distribution of {column}")
         axes[index].set_xlabel(column)
         axes[index].set_ylabel("Frequency")
+
+    for axis in axes[len(variables) :]:
+        axis.set_visible(False)
 
     axes[-1].set_visible(False)
 
@@ -112,11 +120,15 @@ def plot_boxplots(df: pd.DataFrame) -> None:
 
     # Exclude wind direction because it is a circular variable.
     variables = [
-        column for column in WEATHER_VARIABLES if column != "wind_direction_10m"
+        column
+        for column in WEATHER_VARIABLES
+        if column not in {"wind_direction_10m", "wind_direction_100m"}
     ]
 
-    fig, axes = plt.subplots(4, 2, figsize=(16, 18))
-    axes = axes.flatten()
+    columns = 2
+    rows = math.ceil(len(variables) / columns)
+    fig, axes = plt.subplots(rows, columns, figsize=(16, 4 * rows))
+    axes = np.asarray(axes).reshape(-1)
 
     for index, column in enumerate(variables):
         sns.boxplot(
@@ -127,6 +139,9 @@ def plot_boxplots(df: pd.DataFrame) -> None:
 
         axes[index].set_title(f"Boxplot of {column}")
         axes[index].set_ylabel(column)
+
+    for axis in axes[len(variables) :]:
+        axis.set_visible(False)
 
     axes[-1].set_visible(False)
 
@@ -191,7 +206,7 @@ def generate_iqr_summary(df: pd.DataFrame) -> pd.DataFrame:
     iqr_variables = [
         column
         for column in WEATHER_VARIABLES
-        if column not in ["rain", "wind_direction_10m"]
+        if column not in ["rain", "wind_direction_10m", "wind_direction_100m"]
     ]
 
     results.extend(

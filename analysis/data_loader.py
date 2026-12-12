@@ -26,6 +26,17 @@ def load_weather_data() -> pd.DataFrame:
             w.wind_direction_10m,
             w.surface_pressure,
             w.cloud_cover,
+            w.dew_point_2m,
+            w.vapour_pressure_deficit,
+            w.pressure_msl,
+            w.cloud_cover_low,
+            w.cloud_cover_mid,
+            w.cloud_cover_high,
+            w.wind_speed_100m,
+            w.wind_direction_100m,
+            w.wind_gusts_10m,
+            w.boundary_layer_height,
+            w.total_column_integrated_water_vapour,
             w.model
         FROM weather_data w
         JOIN locations l

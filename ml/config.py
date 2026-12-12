@@ -57,14 +57,28 @@ WEATHER_FEATURES = [
     "temperature_2m",
     "relative_humidity_2m",
     "rain",
+    "precipitation",
     "wind_speed_10m",
     "cloud_cover",
+    "dew_point_2m",
+    "vapour_pressure_deficit",
+    "pressure_msl",
+    "cloud_cover_low",
+    "cloud_cover_mid",
+    "cloud_cover_high",
+    "wind_speed_100m",
+    "wind_gusts_10m",
 ]
+# `surface_pressure` varies with point elevation within a shared model grid;
+# boundary-layer height and total-column water vapour lack full archive coverage.
+# They remain available in PostgreSQL/EDA but are excluded from the common model.
 
 # Wind direction features
 WIND_FEATURES = [
     "wind_direction_sin",
     "wind_direction_cos",
+    "wind_direction_100m_sin",
+    "wind_direction_100m_cos",
 ]
 
 # Time features
@@ -89,7 +103,8 @@ RAINFALL_FEATURES = [
 
 # Location features
 LOCATION_FEATURES = [
-    "longitude",
+    "grid_latitude",
+    "grid_longitude",
 ]
 
 # Combined feature columns

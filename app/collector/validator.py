@@ -66,7 +66,11 @@ class WeatherDataValidator:
 
     @classmethod
     def validate_and_transform(
-        cls, api_response: dict, location_id: int, model: str
+        cls,
+        api_response: dict,
+        location_id: int,
+        model: str,
+        variables: list[str] | None = None,
     ) -> list[dict]:
         """
         Validate the API response and convert it to a list of records
@@ -81,6 +85,7 @@ class WeatherDataValidator:
             raise ValueError(f"Open-Meteo API error: {api_response.get('reason')}")
 
         hourly = api_response.get("hourly")
+        variables = variables or HOURLY_VARIABLES
 
         if not isinstance(hourly, dict):
             raise ValueError("API response không có dữ liệu hourly")
@@ -92,7 +97,7 @@ class WeatherDataValidator:
             raise ValueError("Không có dữ liệu hourly.time")
 
         # 3. Validate the weather variables
-        for variable in HOURLY_VARIABLES:
+        for variable in variables:
             if variable not in hourly:
                 raise ValueError(f"API response thiếu biến thời tiết: {variable}")
 
@@ -121,7 +126,7 @@ class WeatherDataValidator:
                 "model": model,
             }
 
-            for variable in HOURLY_VARIABLES:
+            for variable in variables:
                 record[variable] = cls._parse_numeric(
                     hourly[variable][index], variable, timestamps[index]
                 )

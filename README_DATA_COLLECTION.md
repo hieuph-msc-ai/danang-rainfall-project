@@ -80,6 +80,21 @@ Keep the process running while using this method. For automated collection witho
 
 ---
 
+### Add historical ECMWF IFS variables
+
+The collector now requests dew point, vapour pressure deficit, mean sea-level pressure, cloud cover by layer, 100 m wind, 10 m gusts, boundary-layer height, and total-column water vapour in addition to the original fields. Existing rows can be filled with:
+
+```bash
+python3 -m scripts.migrate_add_weather_fields
+python3 -m scripts.backfill_additional_weather_fields \
+  --start-date 2022-01-01 \
+  --end-date 2026-12-11
+```
+
+The backfill updates only these new columns on existing `weather_data` rows. It records per-location/month results in `data_collection_logs`; `PARTIAL` means the API returned timestamps that did not already exist in the table. The normal daily scheduler uses the expanded hourly-variable list automatically after the migration.
+
+The historical archive does not provide `boundary_layer_height` and `total_column_integrated_water_vapour` consistently for the full 2022–2026 period. They are stored when available, but the next-hour benchmark leaves them out of its core feature set so it can retain the full training period. The other nine added fields have complete coverage for the backfilled local-time range.
+
 ## 4. Exploratory Data Analysis (EDA)
 
 All analysis modules retrieve weather data directly from PostgreSQL using the shared data loader. Generated charts, statistical summaries, and analysis results are saved in `analysis/outputs/`.
