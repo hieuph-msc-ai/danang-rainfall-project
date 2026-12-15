@@ -100,26 +100,25 @@ def create_rainfall_features(
     """Create lag and rolling rainfall features."""
     df = df.copy()
 
-    # A row shift is not necessarily one elapsed hour when collection has
-    # missing timestamps. Start a fresh segment after every time gap so lags
-    # and rolling windows always describe consecutive hourly history.
-    grouped_datetime = df.groupby("location_id", sort=False)["datetime"]
+    grouped_datetime = df.groupby("grid_id", sort=False)["datetime"]
     previous_datetime = grouped_datetime.shift(1)
+
     starts_segment = previous_datetime.isna() | (
         df["datetime"] - previous_datetime != pd.Timedelta(hours=1)
     )
+
     df["_continuity_segment"] = starts_segment.groupby(
-        df["location_id"], sort=False
+        df["grid_id"], sort=False
     ).cumsum()
+
     grouped_rain = df.groupby(
-        ["location_id", "_continuity_segment"], sort=False
+        ["grid_id", "_continuity_segment"],
+        sort=False,
     )["rain"]
 
-    # Historical rainfall values before the current timestamp.
     for lag in RAIN_LAGS:
         df[f"rain_lag_{lag}"] = grouped_rain.shift(lag)
 
-    # Rolling windows include the current hour and previous hours.
     for window in RAIN_ROLLING_WINDOWS:
         df[f"rain_rolling_mean_{window}h"] = grouped_rain.transform(
             lambda series: series.rolling(
@@ -137,23 +136,23 @@ def create_rainfall_features(
 
     return df
 
-
 def create_target(df: pd.DataFrame) -> pd.DataFrame:
     """Create the next-hour rainfall prediction target."""
     df = df.copy()
 
-    grouped = df.groupby("location_id", sort=False)
+    grouped = df.groupby("grid_id", sort=False)
 
     df["target_datetime"] = grouped["datetime"].shift(-1)
     df["target_rain"] = grouped["rain"].shift(-1)
 
-    # Keep only records whose next observation is exactly one hour later.
-    valid_next_hour = df["target_datetime"] - df["datetime"] == pd.Timedelta(hours=1)
+    valid_next_hour = (
+        df["target_datetime"] - df["datetime"]
+        == pd.Timedelta(hours=1)
+    )
 
     df.loc[~valid_next_hour, "target_rain"] = np.nan
 
     return df
-
 
 def build_features() -> pd.DataFrame:
     """Load weather data and build the feature dataset."""

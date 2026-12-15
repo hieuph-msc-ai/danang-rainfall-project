@@ -15,7 +15,7 @@ from ml.training.common import (
 def main():
     print("Loading datasets...")
 
-    train_df, validation_df = load_datasets()
+    train_df, validation_df, _ = load_datasets()
 
     print(f"Training records: {len(train_df):,}")
     print(f"Validation records: {len(validation_df):,}")

@@ -43,12 +43,12 @@ RAIN_ROLLING_WINDOWS = [3, 6, 12, 24]
 # Target configuration
 TARGET_COLUMN = "target_rain"
 TIME_COLUMN = "target_datetime"
-EVALUATION_KEY_COLUMNS = ["location_id", TIME_COLUMN]
+EVALUATION_KEY_COLUMNS = ["grid_id", TIME_COLUMN]
 TIMEZONE = "Asia/Ho_Chi_Minh"
 
 # Chronological split configuration
-TRAIN_END = "2025-01-01"
-VALIDATION_END = "2026-01-01"
+TRAIN_END = "2023-01-01"
+VALIDATION_END = "2025-01-01"
 TRAIN_END_TIMESTAMP = pd.Timestamp(TRAIN_END, tz=TIMEZONE)
 VALIDATION_END_TIMESTAMP = pd.Timestamp(VALIDATION_END, tz=TIMEZONE)
 

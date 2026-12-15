@@ -6,7 +6,7 @@ from ml.training.common import (
     create_predictions,
     evaluate_model,
     get_feature_importance,
-    load_datasets,
+    load_all_datasets,
     prepare_features,
     print_results,
     save_experiment_results,
@@ -20,7 +20,7 @@ MODEL_NAME = "xgboost"
 def main():
     print("Loading datasets...")
 
-    train_df, validation_df = load_datasets()
+    train_df, validation_df, _ = load_all_datasets()
 
     print(f"Training records: {len(train_df):,}")
     print(f"Validation records: {len(validation_df):,}")

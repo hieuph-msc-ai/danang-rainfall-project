@@ -21,7 +21,7 @@ MODEL_PATH = RANDOM_FOREST_OUTPUT_DIR / "random_forest.joblib"
 def main():
     print("Loading datasets and model...")
 
-    _, validation_df = load_datasets()
+    _, validation_df, _ = load_datasets()
 
     X_val = validation_df[FEATURE_COLUMNS].copy()
     y_val = validation_df[TARGET_COLUMN].copy()

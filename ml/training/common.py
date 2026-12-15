@@ -2,6 +2,7 @@
 
 import joblib
 import pandas as pd
+import numpy as np
 from sklearn.metrics import (
     mean_absolute_error,
     mean_squared_error,
@@ -16,19 +17,60 @@ from ml.config import (
 )
 
 
-def load_datasets() -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Load and sort training and validation datasets."""
+def load_datasets():
+    """Load and sort train, validation, and test datasets."""
     train_df = pd.read_csv(DATASET_OUTPUT_DIR / "train.csv")
     validation_df = pd.read_csv(DATASET_OUTPUT_DIR / "validation.csv")
+    test_df = pd.read_csv(DATASET_OUTPUT_DIR / "test.csv")
 
-    for df in (train_df, validation_df):
+    for df in (train_df, validation_df, test_df):
         df[TIME_COLUMN] = pd.to_datetime(df[TIME_COLUMN], utc=True)
 
     train_df = train_df.sort_values(TIME_COLUMN).reset_index(drop=True)
-    validation_df = validation_df.sort_values(TIME_COLUMN).reset_index(drop=True)
+    validation_df = (
+        validation_df.sort_values(TIME_COLUMN).reset_index(drop=True)
+    )
+    test_df = test_df.sort_values(TIME_COLUMN).reset_index(drop=True)
 
-    return train_df, validation_df
+    return train_df, validation_df, test_df
 
+def inspect_dataset(name: str, df: pd.DataFrame) -> None:
+    """Print dataset size, time range, and rainfall distribution."""
+    print(f"\n========== {name.upper()} DATASET ==========")
+
+    print(f"Records: {len(df):,}")
+    print(f"Start: {df[TIME_COLUMN].min()}")
+    print(f"End:   {df[TIME_COLUMN].max()}")
+
+    rainfall = df[TARGET_COLUMN]
+
+    print("\nRainfall statistics:")
+    print(rainfall.describe().to_string())
+
+    categories = pd.cut(
+        rainfall,
+        bins=[-float("inf"), 0.1, 2.5, 7.5, 20.0, float("inf")],
+        right=False,
+        labels=[
+            "<0.1 mm",
+            "0.1–2.5 mm",
+            "2.5–7.5 mm",
+            "7.5–20 mm",
+            ">=20 mm",
+        ],
+    )
+
+    distribution = categories.value_counts(sort=False)
+
+    distribution_df = pd.DataFrame(
+        {
+            "count": distribution,
+            "percentage": distribution / len(df) * 100,
+        }
+    )
+
+    print("\nRainfall distribution:")
+    print(distribution_df.to_string())
 
 def prepare_features(
     train_df: pd.DataFrame,
@@ -43,6 +85,32 @@ def prepare_features(
 
     return X_train, y_train, X_validation, y_validation
 
+def validate_dataset_split(
+    train_df: pd.DataFrame,
+    validation_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+) -> None:
+    """Validate chronological separation between dataset splits."""
+    train_end = train_df[TIME_COLUMN].max()
+    validation_start = validation_df[TIME_COLUMN].min()
+    validation_end = validation_df[TIME_COLUMN].max()
+    test_start = test_df[TIME_COLUMN].min()
+
+    print("\n========== DATASET SPLIT VALIDATION ==========")
+
+    if train_end >= validation_start:
+        raise ValueError(
+            "Data leakage detected: Train overlaps Validation."
+        )
+
+    if validation_end >= test_start:
+        raise ValueError(
+            "Data leakage detected: Validation overlaps Test."
+        )
+
+    print("Train -> Validation: OK")
+    print("Validation -> Test: OK")
+
 
 def evaluate_model(
     model_name: str,
@@ -50,8 +118,23 @@ def evaluate_model(
     y_pred,
 ) -> dict:
     """Calculate regression metrics, including metrics for rainy periods."""
-    y_pred = pd.Series(y_pred, index=y_true.index).clip(lower=0)
+    """Evaluate regression predictions using consistent array inputs."""
+    y_true = np.asarray(y_true, dtype=float).reshape(-1)
+    y_pred = np.asarray(y_pred, dtype=float).reshape(-1)
 
+    if len(y_true) != len(y_pred):
+        raise ValueError(
+            f"Length mismatch: y_true={len(y_true)}, "
+            f"y_pred={len(y_pred)}"
+        )
+
+    if not np.all(np.isfinite(y_true)):
+        raise ValueError("y_true contains NaN or infinite values.")
+
+    if not np.all(np.isfinite(y_pred)):
+        raise ValueError("y_pred contains NaN or infinite values.")
+
+    y_pred = np.clip(y_pred, 0, None)
     wet_mask = y_true > 0
 
     results = {
@@ -111,22 +194,26 @@ def save_experiment_results(
         )
 
 
-def create_predictions(
-    validation_df: pd.DataFrame,
-    y_true: pd.Series,
-    y_pred,
-) -> pd.DataFrame:
-    """Create a consistent validation prediction dataset."""
-    return pd.DataFrame(
-        {
-            TIME_COLUMN: validation_df[TIME_COLUMN],
-            "location_id": validation_df["location_id"],
-            "location_name": validation_df["location_name"],
-            "actual_rain": y_true.to_numpy(),
-            "predicted_rain": pd.Series(y_pred).clip(lower=0).to_numpy(),
-        }
-    )
+def create_predictions(validation_df, y_true, y_pred):
+    """Create a DataFrame containing actual and predicted rainfall."""
 
+    y_true = np.asarray(y_true, dtype=float).reshape(-1)
+    y_pred = np.asarray(y_pred, dtype=float).reshape(-1)
+
+    if len(y_true) != len(y_pred):
+        raise ValueError(
+            f"Length mismatch: y_true={len(y_true)}, "
+            f"y_pred={len(y_pred)}"
+        )
+
+    predictions = np.clip(y_pred, 0, None)
+
+    prediction_df = validation_df.copy()
+
+    prediction_df["actual_rain"] = y_true
+    prediction_df["predicted_rain"] = predictions
+
+    return prediction_df
 
 def get_feature_importance(model) -> pd.DataFrame | None:
     """Extract and sort feature importance when supported by the model."""
@@ -155,3 +242,26 @@ def print_results(results: dict) -> None:
             print(f"Model: {value}")
         else:
             print(f"{metric}: {value:.4f}")
+
+
+def main():
+    """Inspect all datasets before machine learning experiments."""
+    print("Loading all datasets...")
+
+    train_df, validation_df, test_df = load_datasets()
+
+    inspect_dataset("Train", train_df)
+    inspect_dataset("Validation", validation_df)
+    inspect_dataset("Test", test_df)
+
+    validate_dataset_split(
+        train_df,
+        validation_df,
+        test_df,
+    )
+
+    print("\nDataset inspection completed successfully.")
+
+
+if __name__ == "__main__":
+    main()
