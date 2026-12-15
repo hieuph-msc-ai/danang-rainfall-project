@@ -16,7 +16,7 @@ from ml.training.common import load_datasets
 def main():
     print("Loading training dataset...")
 
-    train_df, _ = load_datasets()
+    train_df, _, _ = load_datasets()
 
     X = train_df[FEATURE_COLUMNS].copy()
     y = train_df[TARGET_COLUMN].copy()

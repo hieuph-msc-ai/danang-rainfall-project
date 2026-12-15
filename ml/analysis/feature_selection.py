@@ -10,13 +10,13 @@ from ml.config import (
     TARGET_COLUMN,
     CORRELATION_THRESHOLD,
 )
-from ml.training.common import load_datasets
+from ml.training.common import load_all_datasets
 
 
 def main():
     print("Loading training dataset...")
 
-    train_df, _ = load_datasets()
+    train_df, _, _ = load_all_datasets()
 
     feature_df = train_df[FEATURE_COLUMNS + [TARGET_COLUMN]].copy()
 

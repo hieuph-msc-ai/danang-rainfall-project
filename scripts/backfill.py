@@ -1,13 +1,27 @@
-"""Backfill weather data from the Open-Meteo Archive API into PostgreSQL."""
+
+"""Backfill historical weather data and additional hourly fields.
+
+Collects the core weather variables first, then updates additional variables
+for the same location and date range.
+
+Default start date: 2022-01-01.
+If --end-date is omitted, the latest available date is detected automatically.
+"""
 
 import argparse
 import calendar
 from datetime import date, datetime, timedelta, timezone
+
 from app.collector.api_client import OpenMeteoClient, HOURLY_VARIABLES
 from app.collector.collector import WeatherCollector
+from app.collector.validator import WeatherDataValidator
 from app.database.connection import session_local
-from app.database.models import Location, DataCollectionLog
-from app.utils.constant import LOCAL_TIMEZONE
+from app.database.models import DataCollectionLog, Location
+from app.repositories.weather_repository import WeatherRepository
+from app.utils.constant import ADDITIONAL_HOURLY_VARIABLES, LOCAL_TIMEZONE
+
+
+DEFAULT_START_DATE = date(2022, 1, 1)
 
 
 def parse_date(value: str) -> date:
@@ -16,16 +30,15 @@ def parse_date(value: str) -> date:
         return date.fromisoformat(value)
     except ValueError as error:
         raise argparse.ArgumentTypeError(
-            f"Ngày không hợp lệ: {value}. Định dạng yêu cầu YYYY-MM-DD"
+            f"Ngày không hợp lệ: {value}. Dùng định dạng YYYY-MM-DD."
         ) from error
 
 
-def generate_month_ranges(start_date: date, end_date: date) -> list[tuple[date, date]]:
-    """
-    Split a date range into monthly intervals.
-    The start and end dates are inclusive.
-    """
-
+def generate_month_ranges(
+    start_date: date,
+    end_date: date,
+) -> list[tuple[date, date]]:
+    """Split an inclusive date range into monthly intervals."""
     if start_date > end_date:
         raise ValueError("start_date phải nhỏ hơn hoặc bằng end_date")
 
@@ -34,26 +47,21 @@ def generate_month_ranges(start_date: date, end_date: date) -> list[tuple[date, 
 
     while current <= end_date:
         last_day = calendar.monthrange(current.year, current.month)[1]
-
         month_end = date(current.year, current.month, last_day)
-
         chunk_end = min(month_end, end_date)
 
         ranges.append((current, chunk_end))
-
         current = chunk_end + timedelta(days=1)
 
     return ranges
 
 
 def has_weather_data(api_response: dict) -> bool:
-    """Check whether the API returns at least one weather value."""
-
-    hourly = api_response.get("hourly", {})
+    """Check whether the API returns at least one core weather value."""
+    hourly = api_response.get("hourly") or {}
 
     for variable in HOURLY_VARIABLES:
-        values = hourly.get(variable, [])
-
+        values = hourly.get(variable) or []
         if any(value is not None for value in values):
             return True
 
@@ -61,14 +69,11 @@ def has_weather_data(api_response: dict) -> bool:
 
 
 def find_latest_available_date(
-    client: OpenMeteoClient, location: Location, max_lookback_days: int = 30
+    client: OpenMeteoClient,
+    location: Location,
+    max_lookback_days: int = 30,
 ) -> date:
-    """
-    Find the most recent date with data in the Open-Meteo Archive API.
-
-    Check each day, moving backward from yesterday.
-    """
-
+    """Find the latest date with available data in the Archive API."""
     today = datetime.now(LOCAL_TIMEZONE).date()
 
     for days_ago in range(1, max_lookback_days + 1):
@@ -96,192 +101,364 @@ def find_latest_available_date(
     )
 
 
-def save_collection_log(
+def save_log(
     db,
     location: Location,
     model: str,
     start_date: date,
     end_date: date,
     started_at: datetime,
+    source: str,
     status: str,
     records_fetched: int,
     error_message: str | None = None,
-):
-    """Save the result of a collection run to data_collection_logs."""
-
-    log = DataCollectionLog(
-        location_id=location.id,
-        source="open-meteo-archive",
-        model=model,
-        requested_start_date=start_date,
-        requested_end_date=end_date,
-        started_at=started_at,
-        completed_at=datetime.now(timezone.utc),
-        status=status,
-        records_fetched=records_fetched,
-        error_message=error_message,
+) -> None:
+    """Save a collection log."""
+    db.add(
+        DataCollectionLog(
+            location_id=location.id,
+            source=source,
+            model=model,
+            requested_start_date=start_date,
+            requested_end_date=end_date,
+            started_at=started_at,
+            completed_at=datetime.now(timezone.utc),
+            status=status,
+            records_fetched=records_fetched,
+            error_message=error_message,
+        )
     )
-
-    db.add(log)
     db.commit()
 
 
-def run_backfill(
+def collect_core_fields(
+    db,
+    collector: WeatherCollector,
+    client: OpenMeteoClient,
+    location: Location,
+    start_date: date,
+    end_date: date,
+    started_at: datetime,
+) -> int:
+    """Collect and upsert the core hourly weather variables."""
+    result = collector.collect_location(
+        location=location,
+        start_date=start_date,
+        end_date=end_date,
+    )
+
+    records_fetched = result["records_fetched"]
+
+    save_log(
+        db=db,
+        location=location,
+        model=client.model,
+        start_date=start_date,
+        end_date=end_date,
+        started_at=started_at,
+        source="open-meteo-archive",
+        status="SUCCESS",
+        records_fetched=records_fetched,
+    )
+
+    return records_fetched
+
+
+def collect_additional_fields(
+    db,
+    client: OpenMeteoClient,
+    repository: WeatherRepository,
+    location: Location,
+    start_date: date,
+    end_date: date,
+    started_at: datetime,
+) -> tuple[int, str]:
+    """Fetch additional variables and update existing weather records."""
+    response = client.get_hourly_weather(
+        latitude=location.latitude,
+        longitude=location.longitude,
+        start_date=start_date,
+        end_date=end_date,
+        hourly_variables=ADDITIONAL_HOURLY_VARIABLES,
+    )
+
+    records = WeatherDataValidator.validate_and_transform(
+        api_response=response,
+        location_id=location.id,
+        model=client.model,
+        variables=ADDITIONAL_HOURLY_VARIABLES,
+    )
+
+    updated = repository.update_existing_weather_fields(
+        records,
+        fields=ADDITIONAL_HOURLY_VARIABLES,
+    )
+
+    db.commit()
+
+    if updated == len(records):
+        status = "SUCCESS"
+        message = None
+    else:
+        status = "PARTIAL"
+        message = (
+            f"API rows={len(records)}, existing DB rows updated={updated}; "
+            "timestamps missing from weather_data were not inserted."
+        )
+
+    save_log(
+        db=db,
+        location=location,
+        model=client.model,
+        start_date=start_date,
+        end_date=end_date,
+        started_at=started_at,
+        source="open-meteo-archive-additional-fields",
+        status=status,
+        records_fetched=updated,
+        error_message=message,
+    )
+
+    return updated, status
+
+
+def backfill(
     start_date: date,
     end_date: date,
     location_limit: int | None = None,
     month_limit: int | None = None,
-):
-    """Backfill weather data from the Open-Meteo Archive API into PostgreSQL."""
+) -> dict[str, int]:
+    """Backfill core and additional hourly weather variables."""
+    if start_date > end_date:
+        raise ValueError("start_date phải nhỏ hơn hoặc bằng end_date")
+
     db = session_local()
     client = OpenMeteoClient()
 
     try:
-        # 1. Get the list of locations
-        query = (
+        location_query = (
             db.query(Location)
             .filter(Location.is_active.is_(True))
             .order_by(Location.id)
         )
 
         if location_limit is not None:
-            query = query.limit(location_limit)
+            location_query = location_query.limit(location_limit)
 
-        locations = query.all()
+        locations = location_query.all()
 
         if not locations:
             raise ValueError("Không tìm thấy location đang hoạt động")
 
-        # 2. Split the date range into monthly intervals
-        month_ranges = generate_month_ranges(start_date, end_date)
+        chunks = generate_month_ranges(start_date, end_date)
 
         if month_limit is not None:
-            month_ranges = month_ranges[:month_limit]
+            chunks = chunks[:month_limit]
 
-        total_tasks = len(month_ranges) * len(locations)
+        total_tasks = len(locations) * len(chunks)
 
         print("\n========== BACKFILL CONFIGURATION ==========")
         print(f"Start date: {start_date}")
         print(f"End date: {end_date}")
         print(f"Locations: {len(locations)}")
-        print(f"Months: {len(month_ranges)}")
+        print(f"Monthly chunks: {len(chunks)}")
         print(f"Total tasks: {total_tasks}")
         print(f"Model: {client.model}")
+        print(f"Core fields: {', '.join(HOURLY_VARIABLES)}")
+        print(
+            "Additional fields: "
+            f"{', '.join(ADDITIONAL_HOURLY_VARIABLES)}"
+        )
 
-        # 3. Initialize the collector
         collector = WeatherCollector(db=db, client=client)
+        repository = WeatherRepository(db)
 
-        success_count = 0
-        failed_count = 0
-        total_records = 0
+        primary_success = 0
+        primary_failed = 0
+        additional_success = 0
+        additional_partial = 0
+        additional_failed = 0
+
+        total_core_records = 0
+        total_additional_updated = 0
         task_number = 0
 
-        # 4. Collect data for each month and location
-        for month_start, month_end in month_ranges:
-            print("\n" + "=" * 55)
-            print(f"MONTH: {month_start} -> {month_end}")
-            print("=" * 55)
+        for chunk_start, chunk_end in chunks:
+            print("\n" + "=" * 60)
+            print(f"MONTH: {chunk_start} -> {chunk_end}")
+            print("=" * 60)
 
             for location in locations:
                 task_number += 1
 
-                print(f"\nTask {task_number}/{total_tasks}")
+                print(
+                    f"\n[{task_number}/{total_tasks}] "
+                    f"Location: {location.name}",
+                    flush=True,
+                )
 
-                started_at = datetime.now(timezone.utc)
+                # STEP 1: Collect core weather fields.
+                core_started_at = datetime.now(timezone.utc)
 
                 try:
-                    result = collector.collect_location(
-                        location=location, start_date=month_start, end_date=month_end
-                    )
-
-                    records_fetched = result["records_fetched"]
-
-                    save_collection_log(
+                    core_records = collect_core_fields(
                         db=db,
+                        collector=collector,
+                        client=client,
                         location=location,
-                        model=client.model,
-                        start_date=month_start,
-                        end_date=month_end,
-                        started_at=started_at,
-                        status="SUCCESS",
-                        records_fetched=records_fetched,
+                        start_date=chunk_start,
+                        end_date=chunk_end,
+                        started_at=core_started_at,
                     )
 
-                    success_count += 1
-                    total_records += records_fetched
+                    primary_success += 1
+                    total_core_records += core_records
+
+                    print(
+                        f"  CORE SUCCESS: {core_records} records fetched"
+                    )
 
                 except Exception as error:
                     db.rollback()
+                    primary_failed += 1
 
                     error_message = str(error)
+                    print(f"  CORE FAILED: {error_message}")
 
                     try:
-                        save_collection_log(
+                        save_log(
                             db=db,
                             location=location,
                             model=client.model,
-                            start_date=month_start,
-                            end_date=month_end,
-                            started_at=started_at,
+                            start_date=chunk_start,
+                            end_date=chunk_end,
+                            started_at=core_started_at,
+                            source="open-meteo-archive",
                             status="FAILED",
                             records_fetched=0,
                             error_message=error_message,
                         )
                     except Exception as log_error:
                         db.rollback()
-                        print(f"Cannot save failure log: {log_error}")
+                        print(f"  Cannot save core failure log: {log_error}")
 
-                    failed_count += 1
+                    # Do not fetch additional fields if core collection failed.
+                    continue
 
-                    print(f"BACKFILL FAILED: {location.name}")
-                    print(f"Error: {error_message}")
+                # STEP 2: Fetch and update additional weather fields.
+                additional_started_at = datetime.now(timezone.utc)
 
-        # 5. Print the summary
+                try:
+                    updated, status = collect_additional_fields(
+                        db=db,
+                        client=client,
+                        repository=repository,
+                        location=location,
+                        start_date=chunk_start,
+                        end_date=chunk_end,
+                        started_at=additional_started_at,
+                    )
+
+                    total_additional_updated += updated
+
+                    if status == "SUCCESS":
+                        additional_success += 1
+                        print(
+                            f"  ADDITIONAL SUCCESS: {updated} rows updated"
+                        )
+                    else:
+                        additional_partial += 1
+                        print(
+                            f"  ADDITIONAL PARTIAL: {updated} rows updated"
+                        )
+
+                except Exception as error:
+                    db.rollback()
+                    additional_failed += 1
+
+                    error_message = str(error)
+                    print(f"  ADDITIONAL FAILED: {error_message}")
+
+                    try:
+                        save_log(
+                            db=db,
+                            location=location,
+                            model=client.model,
+                            start_date=chunk_start,
+                            end_date=chunk_end,
+                            started_at=additional_started_at,
+                            source="open-meteo-archive-additional-fields",
+                            status="FAILED",
+                            records_fetched=0,
+                            error_message=error_message,
+                        )
+                    except Exception as log_error:
+                        db.rollback()
+                        print(
+                            "  Cannot save additional failure log: "
+                            f"{log_error}"
+                        )
+
+        summary = {
+            "tasks": total_tasks,
+            "core_success": primary_success,
+            "core_failed": primary_failed,
+            "additional_success": additional_success,
+            "additional_partial": additional_partial,
+            "additional_failed": additional_failed,
+            "core_records_fetched": total_core_records,
+            "additional_rows_updated": total_additional_updated,
+        }
+
         print("\n========== BACKFILL SUMMARY ==========")
-        print(f"Total tasks: {total_tasks}")
-        print(f"Successful tasks: {success_count}")
-        print(f"Failed tasks: {failed_count}")
-        print(f"Total records fetched: {total_records}")
+
+        for key, value in summary.items():
+            print(f"{key}: {value}")
 
         print("\nBACKFILL COMPLETED")
+
+        return summary
 
     finally:
         client.close()
         db.close()
 
 
-def main():
-    """Run the script to backfill weather data from the Open-Meteo Archive API into PostgreSQL."""
+def main() -> None:
+    """Parse arguments and execute the weather backfill."""
     parser = argparse.ArgumentParser(
-        description="Open-Meteo historical weather backfill"
+        description=(
+            "Backfill core and additional Open-Meteo hourly "
+            "weather variables into PostgreSQL."
+        )
     )
 
     parser.add_argument(
         "--start-date",
         type=parse_date,
-        default=date(2022, 1, 1),
-        help="Ngày bắt đầu, mặc định 2022-01-01",
+        default=DEFAULT_START_DATE,
+        help="Ngày bắt đầu, mặc định 2022-01-01.",
     )
 
     parser.add_argument(
         "--end-date",
         type=parse_date,
         default=None,
-        help="Ngày kết thúc. Nếu bỏ trống, tự dò ngày API có dữ liệu.",
+        help="Ngày kết thúc. Nếu bỏ trống, tự dò ngày mới nhất có dữ liệu.",
     )
 
     parser.add_argument(
         "--location-limit",
         type=int,
         default=None,
-        help="Giới hạn số location, dùng khi kiểm thử.",
+        help="Giới hạn số location khi kiểm thử.",
     )
 
     parser.add_argument(
         "--month-limit",
         type=int,
         default=None,
-        help="Giới hạn số tháng, dùng khi kiểm thử.",
+        help="Giới hạn số tháng khi kiểm thử.",
     )
 
     args = parser.parse_args()
@@ -309,13 +486,15 @@ def main():
             if location is None:
                 raise ValueError("Không tìm thấy location đang hoạt động")
 
-            end_date = find_latest_available_date(client=client, location=location)
-
+            end_date = find_latest_available_date(
+                client=client,
+                location=location,
+            )
     finally:
         client.close()
         db.close()
 
-    run_backfill(
+    backfill(
         start_date=args.start_date,
         end_date=end_date,
         location_limit=args.location_limit,

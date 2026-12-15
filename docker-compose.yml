@@ -1,0 +1,26 @@
+
+services:
+  db:
+    image: postgres:17
+    container_name: danang_rainfall_db
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: danang_rainfall
+      POSTGRES_USER: rainfall_app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    ports:
+      - "5433:5432"
+
+    volumes:
+      - rainfall_postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rainfall_app -d danang_rainfall"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  rainfall_postgres_data:
