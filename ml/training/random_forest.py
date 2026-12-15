@@ -1,13 +1,15 @@
 
 """
-Stage 2: Random Forest experiments with threshold calibration.
+Random Forest experiments with threshold calibration.
 
 Experiments:
-    R0  : RF baseline (control)
-    R6  : RF + original sample weighting + original oversampling (control)
-    R9  : Gradient Boosting Huber + original sample weighting (control)
+    R0  : RF baseline
+    R6  : RF + original sample weighting + original oversampling
+    R9  : Gradient Boosting Huber + original sample weighting
     R12 : RF + light sample weighting
     R13 : RF + light oversampling
+    R15 : RF + original sample weighting + light oversampling
+    R16 : RF + light sample weighting + original oversampling
 
 Data:
     Train      : 2017-2022
@@ -17,11 +19,11 @@ Data:
 IMPORTANT:
     - test.csv is NOT loaded or used.
     - Threshold is calibrated only on 2023.
-    - Final stage-2 metrics are reported on 2024.
+    - Final metrics are reported on 2024.
     - Actual heavy-rain threshold is always 7.5 mm/hour.
 
 Run from project root:
-    python -m ml.training.random_forest_experiments_stage2
+    python -m ml.training.random_forest
 """
 
 from __future__ import annotations
@@ -82,7 +84,7 @@ RANDOM_STATE = 42
 
 OUTPUT_DIR = (
     Path(RANDOM_FOREST_OUTPUT_DIR)
-    / "stage_2_threshold_tuning"
+    / "threshold_tuning"
 )
 
 
@@ -673,6 +675,88 @@ def fit_experiment(
             }
         )
 
+    # --------------------------------------------------------
+    # R15: Original Weighting + Light Oversampling
+    # --------------------------------------------------------
+
+    elif experiment_id == "R15":
+
+        sample_weight = make_sample_weights(
+            train_y,
+            ORIGINAL_SAMPLE_WEIGHTS,
+        )
+
+        indices = oversample_indices(
+            train_y,
+            LIGHT_OVERSAMPLE_FACTORS,
+        )
+
+        x_fit = train_x.iloc[
+            indices
+        ]
+
+        y_fit = train_y[
+            indices
+        ]
+
+        sample_weight = sample_weight[
+            indices
+        ]
+
+        model = make_random_forest()
+
+        metadata.update(
+            {
+                "sample_weights": list(
+                    ORIGINAL_SAMPLE_WEIGHTS
+                ),
+                "oversampling": (
+                    LIGHT_OVERSAMPLE_FACTORS
+                ),
+            }
+        )  
+
+    # --------------------------------------------------------
+    # R16: Light Weighting + Original Oversampling
+    # --------------------------------------------------------
+
+    elif experiment_id == "R16":
+
+        sample_weight = make_sample_weights(
+            train_y,
+            LIGHT_SAMPLE_WEIGHTS,
+        )
+
+        indices = oversample_indices(
+            train_y,
+            ORIGINAL_OVERSAMPLE_FACTORS,
+        )
+
+        x_fit = train_x.iloc[
+            indices
+        ]
+
+        y_fit = train_y[
+            indices
+        ]
+
+        sample_weight = sample_weight[
+            indices
+        ]
+
+        model = make_random_forest()
+
+        metadata.update(
+            {
+                "sample_weights": list(
+                    LIGHT_SAMPLE_WEIGHTS
+                ),
+                "oversampling": (
+                    ORIGINAL_OVERSAMPLE_FACTORS
+                ),
+            }
+        )  
+
     # Fit model.
     if sample_weight is None:
 
@@ -1136,7 +1220,7 @@ def main() -> None:
     # --------------------------------------------------------
 
     print("\n" + "=" * 80)
-    print("STAGE 2 - RANDOM FOREST EXPERIMENTS")
+    print("RANDOM FOREST EXPERIMENTS")
     print("=" * 80)
 
     print(
@@ -1200,11 +1284,15 @@ def main() -> None:
         "R9",
         "R12",
         "R13",
+        "R15",
+        "R16",
     ]
 
     calibrated_experiments = {
         "R12",
         "R13",
+        "R15",
+        "R16",
     }
 
     results = []
@@ -1426,7 +1514,7 @@ def main() -> None:
 
     comparison_path = (
         OUTPUT_DIR
-        / "stage_2_comparison_2024.csv"
+        / "comparison_2024.csv"
     )
 
     comparison_df.to_csv(
@@ -1473,8 +1561,8 @@ def main() -> None:
     print(
         "\nImportant:"
         "\n- R0, R6, R9 are control experiments."
-        "\n- R12-R13 calibrate prediction thresholds on 2023."
-        "\n- All reported stage-2 evaluation metrics use 2024."
+        "\n- R12-R13, R15-R16 calibrate prediction thresholds on 2023."
+        "\n- All reported evaluation metrics use 2024."
         "\n- test.csv has not been loaded or used."
     )
 
