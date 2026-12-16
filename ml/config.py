@@ -10,29 +10,18 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 OUTPUT_ROOT = BASE_DIR / "ml" / "outputs"
 DATASET_OUTPUT_DIR = OUTPUT_ROOT / "datasets"
 EDA_OUTPUT_DIR = OUTPUT_ROOT / "eda"
-BASELINE_OUTPUT_DIR = OUTPUT_ROOT / "baseline"
 RANDOM_FOREST_OUTPUT_DIR = OUTPUT_ROOT / "random_forest"
-XGBOOST_OUTPUT_DIR = OUTPUT_ROOT / "xgboost"
 DEEP_LEARNING_OUTPUT_DIR = OUTPUT_ROOT / "deep_learning"
 DEEP_LEARNING_MODEL_OUTPUT_DIR = DEEP_LEARNING_OUTPUT_DIR / "models"
 DEEP_LEARNING_SCALER_OUTPUT_DIR = DEEP_LEARNING_OUTPUT_DIR / "scalers"
-TEST_EVALUATION_OUTPUT_DIR = OUTPUT_ROOT / "test_evaluation"
-TEST_TREE_MODEL_PATHS = {
-    "random_forest": RANDOM_FOREST_OUTPUT_DIR / "random_forest.joblib",
-    "random_forest_tuned": RANDOM_FOREST_OUTPUT_DIR / "random_forest_tuned.joblib",
-    "xgboost": XGBOOST_OUTPUT_DIR / "xgboost.joblib",
-}
 
 for output_dir in (
     DATASET_OUTPUT_DIR,
     EDA_OUTPUT_DIR,
-    BASELINE_OUTPUT_DIR,
     RANDOM_FOREST_OUTPUT_DIR,
-    XGBOOST_OUTPUT_DIR,
     DEEP_LEARNING_OUTPUT_DIR,
     DEEP_LEARNING_MODEL_OUTPUT_DIR,
     DEEP_LEARNING_SCALER_OUTPUT_DIR,
-    TEST_EVALUATION_OUTPUT_DIR,
 ):
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -153,34 +142,6 @@ RANDOM_FOREST_PARAMS = {
     "max_features": 1.0,
     "random_state": RANDOM_STATE,
     "n_jobs": -1,
-}
-
-# Cross-validation configuration
-N_SPLITS = 3
-N_ITER = 8
-
-# Hyperparameter search space for Random Forest
-RANDOM_FOREST_PARAM_DISTRIBUTIONS = {
-    "n_estimators": [100, 200],
-    "max_depth": [10, 20, None],
-    "min_samples_split": [5, 10, 20],
-    "min_samples_leaf": [2, 5, 10],
-    "max_features": [0.7, 1.0],
-}
-
-# XGBoost model parameters
-XGBOOST_PARAMETERS = {
-    "n_estimators": 300,
-    "max_depth": 6,
-    "learning_rate": 0.05,
-    "subsample": 0.8,
-    "colsample_bytree": 0.8,
-    "min_child_weight": 5,
-    "objective": "reg:squarederror",
-    "eval_metric": "rmse",
-    "random_state": RANDOM_STATE,
-    "n_jobs": -1,
-    "tree_method": "hist",
 }
 
 # Correlation threshold for feature selection
