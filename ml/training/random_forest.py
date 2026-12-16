@@ -3,13 +3,10 @@
 Random Forest experiments with threshold calibration.
 
 Experiments:
-    R0  : RF baseline
-    R6  : RF + original sample weighting + original oversampling
-    R9  : Gradient Boosting Huber + original sample weighting
-    R12 : RF + light sample weighting
-    R13 : RF + light oversampling
-    R15 : RF + original sample weighting + light oversampling
-    R16 : RF + light sample weighting + original oversampling
+    R0 : RF baseline
+    R1 : RF + light oversampling
+    R2 : XGBoost + Tweedie loss (power = 1.5)
+    R3 : XGBoost + Tweedie loss (power = 1.8)
 
 Data:
     Train      : 2017-2022
@@ -36,7 +33,7 @@ from typing import Any
 import joblib
 import numpy as np
 import pandas as pd
-
+from xgboost import XGBRegressor
 from sklearn.ensemble import (
     RandomForestRegressor,
     GradientBoostingRegressor,
@@ -513,10 +510,10 @@ def make_random_forest() -> RandomForestRegressor:
 
 def make_huber_gradient_boosting() -> GradientBoostingRegressor:
     """
-    R9 reference model.
+    R2 reference model.
 
     RandomForestRegressor does not support Huber loss,
-    so R9 uses GradientBoostingRegressor with Huber loss.
+    so R2 uses GradientBoostingRegressor with Huber loss.
     """
 
     return GradientBoostingRegressor(
@@ -528,6 +525,52 @@ def make_huber_gradient_boosting() -> GradientBoostingRegressor:
         random_state=RANDOM_STATE,
     )
 
+
+# ============================================================
+# XGBOOST CONFIGURATION - R2 TO R3
+# ============================================================
+
+def make_xgboost_regressor(
+    objective: str = "reg:squarederror",
+    tweedie_power: float = 1.5,
+) -> XGBRegressor:
+    """
+    Create XGBoost regressor.
+
+    Supported objectives:
+        - reg:squarederror
+        - reg:tweedie
+
+    Tweedie variance power must be between 1 and 2
+    for the compound Poisson-Gamma rainfall setting.
+    """
+
+    params = {
+        "objective": objective,
+        "n_estimators": 600,
+        "learning_rate": 0.05,
+        "max_depth": 8,
+        "min_child_weight": 5,
+        "subsample": 0.8,
+        "colsample_bytree": 0.8,
+        "reg_alpha": 0.0,
+        "reg_lambda": 1.0,
+        "random_state": RANDOM_STATE,
+        "n_jobs": -1,
+        "tree_method": "hist",
+    }
+
+    if objective == "reg:tweedie":
+        if not 1.0 < tweedie_power < 2.0:
+            raise ValueError(
+                "Tweedie power must be between 1 and 2."
+            )
+
+        params["tweedie_variance_power"] = (
+            tweedie_power
+        )
+
+    return XGBRegressor(**params)
 
 # ============================================================
 # 8. EXPERIMENT TRAINING
@@ -560,97 +603,10 @@ def fit_experiment(
         model = make_random_forest()
 
     # --------------------------------------------------------
-    # R6: Original Weighting + Original Oversampling
+    # R1: RF + Light Oversampling
     # --------------------------------------------------------
 
-    elif experiment_id == "R6":
-
-        sample_weight = make_sample_weights(
-            train_y,
-            ORIGINAL_SAMPLE_WEIGHTS,
-        )
-
-        indices = oversample_indices(
-            train_y,
-            ORIGINAL_OVERSAMPLE_FACTORS,
-        )
-
-        x_fit = train_x.iloc[
-            indices
-        ]
-
-        y_fit = train_y[
-            indices
-        ]
-
-        sample_weight = sample_weight[
-            indices
-        ]
-
-        model = make_random_forest()
-
-        metadata.update(
-            {
-                "sample_weights": list(
-                    ORIGINAL_SAMPLE_WEIGHTS
-                ),
-                "oversampling": (
-                    ORIGINAL_OVERSAMPLE_FACTORS
-                ),
-            }
-        )
-
-    # --------------------------------------------------------
-    # R9: Huber Gradient Boosting + Original Weighting
-    # --------------------------------------------------------
-
-    elif experiment_id == "R9":
-
-        sample_weight = make_sample_weights(
-            train_y,
-            ORIGINAL_SAMPLE_WEIGHTS,
-        )
-
-        model = make_huber_gradient_boosting()
-
-        metadata.update(
-            {
-                "model_type": (
-                    "GradientBoostingRegressor"
-                ),
-                "loss": "huber",
-                "sample_weights": list(
-                    ORIGINAL_SAMPLE_WEIGHTS
-                ),
-            }
-        )
-
-    # --------------------------------------------------------
-    # R12: RF + Light Sample Weighting
-    # --------------------------------------------------------
-
-    elif experiment_id == "R12":
-
-        sample_weight = make_sample_weights(
-            train_y,
-            LIGHT_SAMPLE_WEIGHTS,
-        )
-
-        model = make_random_forest()
-
-        metadata.update(
-            {
-                "sample_weights": list(
-                    LIGHT_SAMPLE_WEIGHTS
-                ),
-            }
-        )
-
-    # --------------------------------------------------------
-    # R13: RF + Light Oversampling
-    # --------------------------------------------------------
-
-    elif experiment_id == "R13":
+    elif experiment_id == "R1":
 
         indices = oversample_indices(
             train_y,
@@ -673,89 +629,47 @@ def fit_experiment(
                     LIGHT_OVERSAMPLE_FACTORS
                 ),
             }
-        )
+        ) 
 
     # --------------------------------------------------------
-    # R15: Original Weighting + Light Oversampling
+    # R2: XGBoost + Tweedie Loss (power = 1.5)
     # --------------------------------------------------------
 
-    elif experiment_id == "R15":
+    elif experiment_id == "R2":
 
-        sample_weight = make_sample_weights(
-            train_y,
-            ORIGINAL_SAMPLE_WEIGHTS,
+        model = make_xgboost_regressor(
+            objective="reg:tweedie",
+            tweedie_power=1.5,
         )
-
-        indices = oversample_indices(
-            train_y,
-            LIGHT_OVERSAMPLE_FACTORS,
-        )
-
-        x_fit = train_x.iloc[
-            indices
-        ]
-
-        y_fit = train_y[
-            indices
-        ]
-
-        sample_weight = sample_weight[
-            indices
-        ]
-
-        model = make_random_forest()
 
         metadata.update(
             {
-                "sample_weights": list(
-                    ORIGINAL_SAMPLE_WEIGHTS
-                ),
-                "oversampling": (
-                    LIGHT_OVERSAMPLE_FACTORS
-                ),
+                "model_type": "XGBRegressor",
+                "loss": "tweedie",
+                "tweedie_variance_power": 1.5,
+                "sample_weighting": False,
             }
-        )  
-
-    # --------------------------------------------------------
-    # R16: Light Weighting + Original Oversampling
-    # --------------------------------------------------------
-
-    elif experiment_id == "R16":
-
-        sample_weight = make_sample_weights(
-            train_y,
-            LIGHT_SAMPLE_WEIGHTS,
         )
 
-        indices = oversample_indices(
-            train_y,
-            ORIGINAL_OVERSAMPLE_FACTORS,
+    # --------------------------------------------------------
+    # R3: XGBoost + Tweedie Loss (power = 1.8)
+    # --------------------------------------------------------
+
+    elif experiment_id == "R3":
+
+        model = make_xgboost_regressor(
+            objective="reg:tweedie",
+            tweedie_power=1.8,
         )
-
-        x_fit = train_x.iloc[
-            indices
-        ]
-
-        y_fit = train_y[
-            indices
-        ]
-
-        sample_weight = sample_weight[
-            indices
-        ]
-
-        model = make_random_forest()
 
         metadata.update(
             {
-                "sample_weights": list(
-                    LIGHT_SAMPLE_WEIGHTS
-                ),
-                "oversampling": (
-                    ORIGINAL_OVERSAMPLE_FACTORS
-                ),
+                "model_type": "XGBRegressor",
+                "loss": "tweedie",
+                "tweedie_variance_power": 1.8,
+                "sample_weighting": False,
             }
-        )  
+        )
 
     # Fit model.
     if sample_weight is None:
@@ -1280,19 +1194,16 @@ def main() -> None:
 
     experiment_ids = [
         "R0",
-        "R6",
-        "R9",
-        "R12",
-        "R13",
-        "R15",
-        "R16",
+        "R1",
+        "R2",
+        "R3",
     ]
 
     calibrated_experiments = {
-        "R12",
-        "R13",
-        "R15",
-        "R16",
+        "R0",
+        "R1",
+        "R2",
+        "R3",
     }
 
     results = []
@@ -1560,8 +1471,7 @@ def main() -> None:
 
     print(
         "\nImportant:"
-        "\n- R0, R6, R9 are control experiments."
-        "\n- R12-R13, R15-R16 calibrate prediction thresholds on 2023."
+        "\n- R0-R3 calibrate prediction thresholds on 2023."
         "\n- All reported evaluation metrics use 2024."
         "\n- test.csv has not been loaded or used."
     )
