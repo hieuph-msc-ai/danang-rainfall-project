@@ -1,4 +1,3 @@
-
 """
 TWO-STAGE RAINFALL FORECASTING
 Selected experiments: A1 + B0 + C1 + C2 + D1
@@ -77,10 +76,7 @@ MODERATE_THRESHOLD = 2.5
 # Set to None to calculate it again from 2023.
 LOCKED_THRESHOLD = None
 
-OUTPUT_DIR = (
-    Path("ml/outputs/random_forest")
-    / "selected_methods_a1_b0_c1_c2_d1"
-)
+OUTPUT_DIR = Path("ml/outputs/random_forest") / "selected_methods_a1_b0_c1_c2_d1"
 
 MODEL_DIR = OUTPUT_DIR / "models"
 PREDICTION_DIR = OUTPUT_DIR / "predictions"
@@ -121,6 +117,7 @@ STAGE2_CONFIGS = {
 # 2. DATA LOADING
 # ============================================================
 
+
 def load_datasets():
     """
     Load train.csv and validation.csv only.
@@ -150,44 +147,30 @@ def load_datasets():
         )
 
         # Convert to Vietnam local timezone.
-        df[TIME_COLUMN] = (
-            df[TIME_COLUMN]
-            .dt.tz_convert("Asia/Ho_Chi_Minh")
-        )
+        df[TIME_COLUMN] = df[TIME_COLUMN].dt.tz_convert("Asia/Ho_Chi_Minh")
 
         df.sort_values(TIME_COLUMN, inplace=True)
         df.reset_index(drop=True, inplace=True)
 
-    required_columns = (
-        list(FEATURE_COLUMNS)
-        + [TARGET_COLUMN, TIME_COLUMN]
-    )
+    required_columns = list(FEATURE_COLUMNS) + [TARGET_COLUMN, TIME_COLUMN]
 
     for name, df in [
         ("train", train_df),
         ("validation", validation_df),
     ]:
-        missing = [
-            col for col in required_columns
-            if col not in df.columns
-        ]
+        missing = [col for col in required_columns if col not in df.columns]
 
         if missing:
-            raise ValueError(
-                f"{name}.csv is missing columns: {missing}"
-            )
+            raise ValueError(f"{name}.csv is missing columns: {missing}")
 
         if df[required_columns].isna().any().any():
             raise ValueError(
-                f"{name}.csv contains missing values "
-                "in selected features or target."
+                f"{name}.csv contains missing values in selected features or target."
             )
 
     # Training: 2017-2022.
     # Validation: 2023-2024.
-    train_df = train_df[
-        train_df[TIME_COLUMN].dt.year <= 2022
-    ].copy()
+    train_df = train_df[train_df[TIME_COLUMN].dt.year <= 2022].copy()
 
     validation_df = validation_df[
         validation_df[TIME_COLUMN].dt.year.isin([2023, 2024])
@@ -210,15 +193,12 @@ def load_datasets():
 # 3. DATA SPLITTING
 # ============================================================
 
+
 def split_validation_by_year(validation_df):
 
-    calibration_df = validation_df[
-        validation_df[TIME_COLUMN].dt.year == 2023
-    ].copy()
+    calibration_df = validation_df[validation_df[TIME_COLUMN].dt.year == 2023].copy()
 
-    evaluation_df = validation_df[
-        validation_df[TIME_COLUMN].dt.year == 2024
-    ].copy()
+    evaluation_df = validation_df[validation_df[TIME_COLUMN].dt.year == 2024].copy()
 
     if calibration_df.empty:
         raise ValueError("No validation data for 2023.")
@@ -237,13 +217,10 @@ def split_validation_by_year(validation_df):
 # 4. STAGE 1 - B0 RANDOM FOREST CLASSIFIER
 # ============================================================
 
+
 def get_classifier_params():
 
-    allowed_params = (
-        RandomForestClassifier()
-        .get_params()
-        .keys()
-    )
+    allowed_params = RandomForestClassifier().get_params().keys()
 
     params = {
         key: value
@@ -263,17 +240,13 @@ def train_stage1(train_df):
     print("=" * 80)
 
     X_train = train_df[FEATURE_COLUMNS]
-    y_train = (
-        train_df[TARGET_COLUMN] >= WET_THRESHOLD
-    ).astype(int)
+    y_train = (train_df[TARGET_COLUMN] >= WET_THRESHOLD).astype(int)
 
     print(f"Training rows : {len(X_train):,}")
     print(f"Dry rows      : {(y_train == 0).sum():,}")
     print(f"Wet rows      : {(y_train == 1).sum():,}")
 
-    model = RandomForestClassifier(
-        **get_classifier_params()
-    )
+    model = RandomForestClassifier(**get_classifier_params())
 
     model.fit(X_train, y_train)
 
@@ -288,6 +261,7 @@ def train_stage1(train_df):
 # ============================================================
 # 5. A1 - CALIBRATE STAGE 1 THRESHOLD ON 2023
 # ============================================================
+
 
 def calibrate_stage1_threshold(
     stage1_model,
@@ -307,9 +281,7 @@ def calibrate_stage1_threshold(
 
     X_cal = calibration_df[FEATURE_COLUMNS]
 
-    y_cal = (
-        calibration_df[TARGET_COLUMN] >= WET_THRESHOLD
-    ).astype(int)
+    y_cal = (calibration_df[TARGET_COLUMN] >= WET_THRESHOLD).astype(int)
 
     probabilities = stage1_model.predict_proba(X_cal)[:, 1]
 
@@ -322,10 +294,7 @@ def calibrate_stage1_threshold(
     precision = precision[:-1]
     recall = recall[:-1]
 
-    f1_scores = (
-        2 * precision * recall
-        / (precision + recall + 1e-12)
-    )
+    f1_scores = 2 * precision * recall / (precision + recall + 1e-12)
 
     best_index = int(np.argmax(f1_scores))
     best_threshold = float(thresholds[best_index])
@@ -342,6 +311,7 @@ def calibrate_stage1_threshold(
 # 6. SAMPLE WEIGHTS FOR STAGE 2
 # ============================================================
 
+
 def build_sample_weights(y, configured_weights):
     """
     Rainfall categories:
@@ -356,26 +326,15 @@ def build_sample_weights(y, configured_weights):
 
     y = np.asarray(y, dtype=float)
 
-    light_weight, moderate_weight, heavy_weight, very_heavy_weight = (
-        configured_weights
-    )
+    light_weight, moderate_weight, heavy_weight, very_heavy_weight = configured_weights
 
     sample_weights = np.ones(len(y), dtype=float)
 
-    light_mask = (
-        (y >= WET_THRESHOLD)
-        & (y < MODERATE_THRESHOLD)
-    )
+    light_mask = (y >= WET_THRESHOLD) & (y < MODERATE_THRESHOLD)
 
-    moderate_mask = (
-        (y >= MODERATE_THRESHOLD)
-        & (y < HEAVY_THRESHOLD)
-    )
+    moderate_mask = (y >= MODERATE_THRESHOLD) & (y < HEAVY_THRESHOLD)
 
-    heavy_mask = (
-        (y >= HEAVY_THRESHOLD)
-        & (y < VERY_HEAVY_THRESHOLD)
-    )
+    heavy_mask = (y >= HEAVY_THRESHOLD) & (y < VERY_HEAVY_THRESHOLD)
 
     very_heavy_mask = y >= VERY_HEAVY_THRESHOLD
 
@@ -393,6 +352,7 @@ def build_sample_weights(y, configured_weights):
 # 7. STAGE 2 - TRAIN C1 / C2 / D1
 # ============================================================
 
+
 def train_stage2_candidate(
     train_df,
     candidate_name,
@@ -404,15 +364,11 @@ def train_stage2_candidate(
     print("-" * 80)
 
     # Stage 2 uses wet samples only.
-    wet_train_df = train_df[
-        train_df[TARGET_COLUMN] >= WET_THRESHOLD
-    ].copy()
+    wet_train_df = train_df[train_df[TARGET_COLUMN] >= WET_THRESHOLD].copy()
 
     X_train = wet_train_df[FEATURE_COLUMNS]
 
-    y_raw = wet_train_df[TARGET_COLUMN].to_numpy(
-        dtype=float
-    )
+    y_raw = wet_train_df[TARGET_COLUMN].to_numpy(dtype=float)
 
     sample_weights = build_sample_weights(
         y_raw,
@@ -431,9 +387,7 @@ def train_stage2_candidate(
     print(f"Configured weights: {candidate_config['weights']}")
     print(f"Mean sample weight: {sample_weights.mean():.6f}")
 
-    model = GradientBoostingRegressor(
-        **STAGE2_PARAMS
-    )
+    model = GradientBoostingRegressor(**STAGE2_PARAMS)
 
     model.fit(
         X_train,
@@ -441,17 +395,11 @@ def train_stage2_candidate(
         sample_weight=sample_weights,
     )
 
-    model_path = (
-        MODEL_DIR
-        / f"{candidate_name.lower()}_stage2.joblib"
-    )
+    model_path = MODEL_DIR / f"{candidate_name.lower()}_stage2.joblib"
 
     joblib.dump(model, model_path)
 
-    config_path = (
-        MODEL_DIR
-        / f"{candidate_name.lower()}_config.json"
-    )
+    config_path = MODEL_DIR / f"{candidate_name.lower()}_config.json"
 
     config_to_save = {
         "candidate": candidate_name,
@@ -480,6 +428,7 @@ def train_stage2_candidate(
 # 8. PREDICTION
 # ============================================================
 
+
 def predict_pipeline(
     stage1_model,
     stage2_model,
@@ -490,21 +439,15 @@ def predict_pipeline(
 
     X = df[FEATURE_COLUMNS]
 
-    stage1_probabilities = (
-        stage1_model.predict_proba(X)[:, 1]
-    )
+    stage1_probabilities = stage1_model.predict_proba(X)[:, 1]
 
-    predicted_wet = (
-        stage1_probabilities >= threshold
-    )
+    predicted_wet = stage1_probabilities >= threshold
 
     # Stage 2 predicts rainfall amount.
     stage2_predictions = stage2_model.predict(X)
 
     if log_transform:
-        stage2_predictions = np.expm1(
-            stage2_predictions
-        )
+        stage2_predictions = np.expm1(stage2_predictions)
 
     stage2_predictions = np.maximum(
         stage2_predictions,
@@ -529,6 +472,7 @@ def predict_pipeline(
 # 9. EVALUATION
 # ============================================================
 
+
 def evaluate_predictions(
     df,
     predictions,
@@ -540,28 +484,20 @@ def evaluate_predictions(
 
     y_true = df[TARGET_COLUMN].to_numpy(dtype=float)
 
-    y_wet_true = (
-        y_true >= WET_THRESHOLD
-    ).astype(int)
+    y_wet_true = (y_true >= WET_THRESHOLD).astype(int)
 
     y_wet_pred = predicted_wet.astype(int)
 
-    y_heavy_true = (
-        y_true >= HEAVY_THRESHOLD
-    ).astype(int)
+    y_heavy_true = (y_true >= HEAVY_THRESHOLD).astype(int)
 
-    y_heavy_pred = (
-        predictions >= HEAVY_THRESHOLD
-    ).astype(int)
+    y_heavy_pred = (predictions >= HEAVY_THRESHOLD).astype(int)
 
     mae = mean_absolute_error(
         y_true,
         predictions,
     )
 
-    rmse = np.sqrt(
-        mean_squared_error(y_true, predictions)
-    )
+    rmse = np.sqrt(mean_squared_error(y_true, predictions))
 
     r2 = r2_score(
         y_true,
@@ -634,56 +570,31 @@ def evaluate_predictions(
         stage2_wet_mae = np.nan
         stage2_wet_rmse = np.nan
 
-    tp = int(
-        np.sum(
-            (y_heavy_true == 1)
-            & (y_heavy_pred == 1)
-        )
-    )
+    tp = int(np.sum((y_heavy_true == 1) & (y_heavy_pred == 1)))
 
-    fp = int(
-        np.sum(
-            (y_heavy_true == 0)
-            & (y_heavy_pred == 1)
-        )
-    )
+    fp = int(np.sum((y_heavy_true == 0) & (y_heavy_pred == 1)))
 
-    fn = int(
-        np.sum(
-            (y_heavy_true == 1)
-            & (y_heavy_pred == 0)
-        )
-    )
+    fn = int(np.sum((y_heavy_true == 1) & (y_heavy_pred == 0)))
 
-    tn = int(
-        np.sum(
-            (y_heavy_true == 0)
-            & (y_heavy_pred == 0)
-        )
-    )
+    tn = int(np.sum((y_heavy_true == 0) & (y_heavy_pred == 0)))
 
     result = {
         "candidate": candidate_name,
         "dataset": dataset_name,
         "rows": len(df),
-
         "MAE": mae,
         "RMSE": rmse,
         "R2": r2,
-
         "Wet_Accuracy": wet_accuracy,
         "Wet_Precision": wet_precision,
         "Wet_Recall": wet_recall,
         "Wet_F1": wet_f1,
         "Wet_AP": wet_ap,
-
         "Heavy_Precision": heavy_precision,
         "Heavy_Recall": heavy_recall,
         "Heavy_F1": heavy_f1,
-
         "Stage2_Wet_MAE": stage2_wet_mae,
         "Stage2_Wet_RMSE": stage2_wet_rmse,
-
         "Heavy_TN": tn,
         "Heavy_FP": fp,
         "Heavy_FN": fn,
@@ -697,6 +608,7 @@ def evaluate_predictions(
 # 10. SAVE PREDICTIONS
 # ============================================================
 
+
 def save_predictions(
     df,
     predictions,
@@ -706,17 +618,11 @@ def save_predictions(
     dataset_name,
 ):
 
-    output_df = df[
-        [TIME_COLUMN, TARGET_COLUMN]
-    ].copy()
+    output_df = df[[TIME_COLUMN, TARGET_COLUMN]].copy()
 
-    output_df["stage1_probability"] = (
-        stage1_probabilities
-    )
+    output_df["stage1_probability"] = stage1_probabilities
 
-    output_df["stage1_predicted_wet"] = (
-        predicted_wet.astype(int)
-    )
+    output_df["stage1_predicted_wet"] = predicted_wet.astype(int)
 
     output_df["predicted_rain"] = predictions
 
@@ -761,8 +667,7 @@ def save_predictions(
     )
 
     output_path = (
-        PREDICTION_DIR
-        / f"{candidate_name.lower()}_{dataset_name.lower()}.csv"
+        PREDICTION_DIR / f"{candidate_name.lower()}_{dataset_name.lower()}.csv"
     )
 
     output_df.to_csv(
@@ -777,6 +682,7 @@ def save_predictions(
 # 11. MAIN
 # ============================================================
 
+
 def main():
 
     print("=" * 80)
@@ -790,9 +696,7 @@ def main():
 
     train_df, validation_df = load_datasets()
 
-    calibration_df, evaluation_df = (
-        split_validation_by_year(validation_df)
-    )
+    calibration_df, evaluation_df = split_validation_by_year(validation_df)
 
     # --------------------------------------------------------
     # Stage 1: B0
@@ -833,17 +737,11 @@ def main():
 
     X_eval = evaluation_df[FEATURE_COLUMNS]
 
-    y_eval_wet = (
-        evaluation_df[TARGET_COLUMN] >= WET_THRESHOLD
-    ).astype(int)
+    y_eval_wet = (evaluation_df[TARGET_COLUMN] >= WET_THRESHOLD).astype(int)
 
-    eval_probabilities = (
-        stage1_model.predict_proba(X_eval)[:, 1]
-    )
+    eval_probabilities = stage1_model.predict_proba(X_eval)[:, 1]
 
-    eval_wet_predictions = (
-        eval_probabilities >= threshold
-    ).astype(int)
+    eval_wet_predictions = (eval_probabilities >= threshold).astype(int)
 
     print(
         "2024 Wet Precision:",
@@ -878,10 +776,7 @@ def main():
 
     all_results = []
 
-    for candidate_name, candidate_config in (
-        STAGE2_CONFIGS.items()
-    ):
-
+    for candidate_name, candidate_config in STAGE2_CONFIGS.items():
         stage2_model = train_stage2_candidate(
             train_df,
             candidate_name,
@@ -895,7 +790,6 @@ def main():
             ("2023", calibration_df),
             ("2024", evaluation_df),
         ]:
-
             (
                 predictions,
                 stage1_probabilities,
@@ -929,9 +823,7 @@ def main():
             )
 
             print("\n" + "-" * 80)
-            print(
-                f"{candidate_name} - {dataset_name} RESULTS"
-            )
+            print(f"{candidate_name} - {dataset_name} RESULTS")
             print("-" * 80)
 
             for key, value in result.items():

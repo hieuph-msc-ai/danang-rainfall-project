@@ -60,7 +60,9 @@ def collapse_duplicate_grids(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     grid_columns = ["grid_latitude", "grid_longitude"]
     if df[grid_columns].isna().any().any():
-        raise ValueError("Cannot train unique-grid models with missing grid coordinates.")
+        raise ValueError(
+            "Cannot train unique-grid models with missing grid coordinates."
+        )
     df["grid_latitude"] = df["grid_latitude"].round(5)
     df["grid_longitude"] = df["grid_longitude"].round(5)
     df["grid_id"] = (
@@ -136,6 +138,7 @@ def create_rainfall_features(
 
     return df
 
+
 def create_target(df: pd.DataFrame) -> pd.DataFrame:
     """Create the next-hour rainfall prediction target."""
     df = df.copy()
@@ -145,14 +148,12 @@ def create_target(df: pd.DataFrame) -> pd.DataFrame:
     df["target_datetime"] = grouped["datetime"].shift(-1)
     df["target_rain"] = grouped["rain"].shift(-1)
 
-    valid_next_hour = (
-        df["target_datetime"] - df["datetime"]
-        == pd.Timedelta(hours=1)
-    )
+    valid_next_hour = df["target_datetime"] - df["datetime"] == pd.Timedelta(hours=1)
 
     df.loc[~valid_next_hour, "target_rain"] = np.nan
 
     return df
+
 
 def build_features() -> pd.DataFrame:
     """Load weather data and build the feature dataset."""
@@ -167,7 +168,9 @@ def build_features() -> pd.DataFrame:
     df = df.sort_values(["location_id", "datetime"]).reset_index(drop=True)
 
     if df.duplicated(["location_id", "datetime"]).any():
-        raise ValueError("Duplicate location_id/datetime rows found before feature creation.")
+        raise ValueError(
+            "Duplicate location_id/datetime rows found before feature creation."
+        )
 
     df = create_wind_direction_features(df)
     location_count = df["location_id"].nunique()
@@ -181,9 +184,7 @@ def build_features() -> pd.DataFrame:
     df = create_target(df)
 
     # Keep rows only when the next-hour target and selected model inputs exist.
-    df = df.dropna(
-        subset=[TARGET_COLUMN, *FEATURE_COLUMNS]
-    ).reset_index(drop=True)
+    df = df.dropna(subset=[TARGET_COLUMN, *FEATURE_COLUMNS]).reset_index(drop=True)
 
     print(f"Feature records: {len(df):,}")
     print(f"Locations: {df['location_id'].nunique()}")

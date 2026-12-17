@@ -1,4 +1,3 @@
-
 """
 FINAL TEST - TWO-STAGE RAINFALL FORECASTING
 
@@ -55,21 +54,9 @@ warnings.filterwarnings("ignore")
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
-MODEL_DIR = (
-    BASE_DIR
-    / "ml"
-    / "outputs"
-    / "random_forest"
-    / "final_stage2_candidates"
-)
+MODEL_DIR = BASE_DIR / "ml" / "outputs" / "random_forest" / "final_stage2_candidates"
 
-OUTPUT_DIR = (
-    BASE_DIR
-    / "ml"
-    / "outputs"
-    / "random_forest"
-    / "final_test_two_stage"
-)
+OUTPUT_DIR = BASE_DIR / "ml" / "outputs" / "random_forest" / "final_test_two_stage"
 
 TEST_FILE = Path(DATASET_OUTPUT_DIR) / "test.csv"
 
@@ -106,6 +93,7 @@ CANDIDATES = {
 # 2. DATA LOADING
 # ============================================================
 
+
 def load_test_data():
 
     print("=" * 100)
@@ -113,26 +101,16 @@ def load_test_data():
     print("=" * 100)
 
     if not TEST_FILE.exists():
-        raise FileNotFoundError(
-            f"Cannot find test dataset: {TEST_FILE}"
-        )
+        raise FileNotFoundError(f"Cannot find test dataset: {TEST_FILE}")
 
     df = pd.read_csv(TEST_FILE)
 
-    required_columns = (
-        list(FEATURE_COLUMNS)
-        + [TARGET_COLUMN, TIME_COLUMN]
-    )
+    required_columns = list(FEATURE_COLUMNS) + [TARGET_COLUMN, TIME_COLUMN]
 
-    missing_columns = [
-        col for col in required_columns
-        if col not in df.columns
-    ]
+    missing_columns = [col for col in required_columns if col not in df.columns]
 
     if missing_columns:
-        raise ValueError(
-            f"Missing columns in test.csv: {missing_columns}"
-        )
+        raise ValueError(f"Missing columns in test.csv: {missing_columns}")
 
     df[TIME_COLUMN] = pd.to_datetime(
         df[TIME_COLUMN],
@@ -140,23 +118,16 @@ def load_test_data():
         errors="coerce",
     )
 
-    df[TIME_COLUMN] = df[TIME_COLUMN].dt.tz_convert(
-        LOCAL_TIMEZONE
-    )
+    df[TIME_COLUMN] = df[TIME_COLUMN].dt.tz_convert(LOCAL_TIMEZONE)
 
     df[TARGET_COLUMN] = pd.to_numeric(
         df[TARGET_COLUMN],
         errors="coerce",
     )
 
-    df = df.dropna(
-        subset=list(FEATURE_COLUMNS)
-        + [TARGET_COLUMN, TIME_COLUMN]
-    )
+    df = df.dropna(subset=list(FEATURE_COLUMNS) + [TARGET_COLUMN, TIME_COLUMN])
 
-    df = df.sort_values(
-        TIME_COLUMN
-    ).reset_index(drop=True)
+    df = df.sort_values(TIME_COLUMN).reset_index(drop=True)
 
     if df.empty:
         raise ValueError("test.csv contains no valid rows.")
@@ -165,17 +136,14 @@ def load_test_data():
     years = set(df[TIME_COLUMN].dt.year.unique())
 
     if not years.issubset({2025, 2026}):
-        raise ValueError(
-            f"Unexpected years in test.csv: {sorted(years)}"
-        )
+        raise ValueError(f"Unexpected years in test.csv: {sorted(years)}")
 
     X_test = df[list(FEATURE_COLUMNS)].copy()
     y_test = df[TARGET_COLUMN].to_numpy(dtype=float)
 
     print(f"Test rows       : {len(df):,}")
     print(f"Number features : {len(FEATURE_COLUMNS)}")
-    print(f"Test period     : {df[TIME_COLUMN].min()} -> "
-          f"{df[TIME_COLUMN].max()}")
+    print(f"Test period     : {df[TIME_COLUMN].min()} -> {df[TIME_COLUMN].max()}")
     print(f"Actual wet rows : {(y_test >= WET_THRESHOLD).sum():,}")
     print(f"Actual heavy    : {(y_test >= HEAVY_THRESHOLD).sum():,}")
 
@@ -186,6 +154,7 @@ def load_test_data():
 # 3. LOAD SAVED MODELS
 # ============================================================
 
+
 def load_saved_models():
 
     print("\n" + "=" * 100)
@@ -193,9 +162,7 @@ def load_saved_models():
     print("=" * 100)
 
     if not STAGE1_MODEL_PATH.exists():
-        raise FileNotFoundError(
-            f"Stage 1 model not found: {STAGE1_MODEL_PATH}"
-        )
+        raise FileNotFoundError(f"Stage 1 model not found: {STAGE1_MODEL_PATH}")
 
     stage1_model = joblib.load(STAGE1_MODEL_PATH)
 
@@ -204,13 +171,10 @@ def load_saved_models():
     stage2_models = {}
 
     for name, config in CANDIDATES.items():
-
         model_path = MODEL_DIR / config["model_file"]
 
         if not model_path.exists():
-            raise FileNotFoundError(
-                f"{name} model not found: {model_path}"
-            )
+            raise FileNotFoundError(f"{name} model not found: {model_path}")
 
         stage2_models[name] = joblib.load(model_path)
 
@@ -223,6 +187,7 @@ def load_saved_models():
 # 4. STAGE 1 PREDICTION
 # ============================================================
 
+
 def predict_stage1(stage1_model, X_test):
 
     print("\n" + "=" * 100)
@@ -232,19 +197,13 @@ def predict_stage1(stage1_model, X_test):
     classes = list(stage1_model.classes_)
 
     if 1 not in classes:
-        raise ValueError(
-            "Stage 1 model does not contain wet class 1."
-        )
+        raise ValueError("Stage 1 model does not contain wet class 1.")
 
     wet_class_index = classes.index(1)
 
-    wet_probability = stage1_model.predict_proba(
-        X_test
-    )[:, wet_class_index]
+    wet_probability = stage1_model.predict_proba(X_test)[:, wet_class_index]
 
-    predicted_wet = (
-        wet_probability >= STAGE1_THRESHOLD
-    ).astype(int)
+    predicted_wet = (wet_probability >= STAGE1_THRESHOLD).astype(int)
 
     print(f"Fixed threshold : {STAGE1_THRESHOLD}")
     print(f"Predicted wet   : {predicted_wet.sum():,}")
@@ -256,6 +215,7 @@ def predict_stage1(stage1_model, X_test):
 # ============================================================
 # 5. STAGE 2 PREDICTION
 # ============================================================
+
 
 def predict_stage2(
     model,
@@ -289,6 +249,7 @@ def predict_stage2(
 # 6. EVALUATION
 # ============================================================
 
+
 def calculate_metrics(
     y_true,
     y_pred,
@@ -297,13 +258,9 @@ def calculate_metrics(
     stage2_prediction,
 ):
 
-    actual_wet = (
-        y_true >= WET_THRESHOLD
-    ).astype(int)
+    actual_wet = (y_true >= WET_THRESHOLD).astype(int)
 
-    actual_heavy = (
-        y_true >= HEAVY_THRESHOLD
-    ).astype(int)
+    actual_heavy = (y_true >= HEAVY_THRESHOLD).astype(int)
 
     # Full two-stage pipeline prediction.
     # If Stage 1 predicts dry, final rainfall = 0.
@@ -313,9 +270,7 @@ def calculate_metrics(
         0.0,
     )
 
-    predicted_heavy = (
-        final_prediction >= HEAVY_THRESHOLD
-    ).astype(int)
+    predicted_heavy = (final_prediction >= HEAVY_THRESHOLD).astype(int)
 
     # Regression metrics across all test rows.
     mae = mean_absolute_error(
@@ -385,12 +340,9 @@ def calculate_metrics(
     ).ravel()
 
     # Stage 2 regression performance on actual wet rows.
-    actual_wet_mask = (
-        y_true >= WET_THRESHOLD
-    )
+    actual_wet_mask = y_true >= WET_THRESHOLD
 
     if actual_wet_mask.any():
-
         stage2_wet_mae = mean_absolute_error(
             y_true[actual_wet_mask],
             stage2_prediction[actual_wet_mask],
@@ -411,27 +363,21 @@ def calculate_metrics(
         "MAE": mae,
         "RMSE": rmse,
         "R2": r2,
-
         "Wet_Precision": wet_precision,
         "Wet_Recall": wet_recall,
         "Wet_F1": wet_f1,
         "Wet_AP": wet_ap,
-
         "Heavy_Precision": heavy_precision,
         "Heavy_Recall": heavy_recall,
         "Heavy_F1": heavy_f1,
-
         "Stage2_Wet_MAE": stage2_wet_mae,
         "Stage2_Wet_RMSE": stage2_wet_rmse,
-
         "Heavy_TN": int(tn),
         "Heavy_FP": int(fp),
         "Heavy_FN": int(fn),
         "Heavy_TP": int(tp),
-
         "Actual_Wet_Count": int(actual_wet.sum()),
         "Predicted_Wet_Count": int(predicted_wet.sum()),
-
         "Actual_Heavy_Count": int(actual_heavy.sum()),
         "Predicted_Heavy_Count": int(predicted_heavy.sum()),
     }
@@ -442,6 +388,7 @@ def calculate_metrics(
 # ============================================================
 # 7. SAVE PREDICTIONS
 # ============================================================
+
 
 def save_predictions(
     df,
@@ -471,13 +418,9 @@ def save_predictions(
     output["stage2_prediction_mm"] = stage2_prediction
     output["predicted_rain"] = final_prediction
 
-    output["actual_wet"] = (
-        y_true >= WET_THRESHOLD
-    ).astype(int)
+    output["actual_wet"] = (y_true >= WET_THRESHOLD).astype(int)
 
-    output["actual_heavy"] = (
-        y_true >= HEAVY_THRESHOLD
-    ).astype(int)
+    output["actual_heavy"] = (y_true >= HEAVY_THRESHOLD).astype(int)
 
     output["predicted_heavy"] = predicted_heavy
 
@@ -490,6 +433,7 @@ def save_predictions(
 # ============================================================
 # 8. MAIN
 # ============================================================
+
 
 def main():
 
@@ -525,7 +469,6 @@ def main():
 
     # Evaluate each Stage 2 candidate.
     for candidate_name, config in CANDIDATES.items():
-
         print("\n" + "=" * 100)
         print(f"EVALUATING {candidate_name}")
         print("=" * 100)
@@ -536,14 +479,12 @@ def main():
             log_transform=config["log_transform"],
         )
 
-        metrics, final_prediction, predicted_heavy = (
-            calculate_metrics(
-                y_true=y_test,
-                y_pred=final_prediction_placeholder(y_test),
-                wet_probability=wet_probability,
-                predicted_wet=predicted_wet,
-                stage2_prediction=stage2_prediction,
-            )
+        metrics, final_prediction, predicted_heavy = calculate_metrics(
+            y_true=y_test,
+            y_pred=final_prediction_placeholder(y_test),
+            wet_probability=wet_probability,
+            predicted_wet=predicted_wet,
+            stage2_prediction=stage2_prediction,
         )
 
         save_predictions(
@@ -666,6 +607,7 @@ def main():
 # ============================================================
 # 9. ENTRY POINT
 # ============================================================
+
 
 def final_prediction_placeholder(y_true):
     """

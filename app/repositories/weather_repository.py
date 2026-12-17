@@ -74,12 +74,7 @@ class WeatherRepository:
                 table.c.datetime == bindparam("key_datetime"),
                 table.c.model == bindparam("key_model"),
             )
-            .values(
-                {
-                    field: bindparam(f"value_{field}")
-                    for field in fields
-                }
-            )
+            .values({field: bindparam(f"value_{field}") for field in fields})
         )
 
         total_updated = 0
