@@ -1,4 +1,3 @@
-
 """Backfill historical weather data and additional hourly fields.
 
 Collects the core weather variables first, then updates additional variables
@@ -265,10 +264,7 @@ def backfill(
         print(f"Total tasks: {total_tasks}")
         print(f"Model: {client.model}")
         print(f"Core fields: {', '.join(HOURLY_VARIABLES)}")
-        print(
-            "Additional fields: "
-            f"{', '.join(ADDITIONAL_HOURLY_VARIABLES)}"
-        )
+        print(f"Additional fields: {', '.join(ADDITIONAL_HOURLY_VARIABLES)}")
 
         collector = WeatherCollector(db=db, client=client)
         repository = WeatherRepository(db)
@@ -292,8 +288,7 @@ def backfill(
                 task_number += 1
 
                 print(
-                    f"\n[{task_number}/{total_tasks}] "
-                    f"Location: {location.name}",
+                    f"\n[{task_number}/{total_tasks}] Location: {location.name}",
                     flush=True,
                 )
 
@@ -314,9 +309,7 @@ def backfill(
                     primary_success += 1
                     total_core_records += core_records
 
-                    print(
-                        f"  CORE SUCCESS: {core_records} records fetched"
-                    )
+                    print(f"  CORE SUCCESS: {core_records} records fetched")
 
                 except Exception as error:
                     db.rollback()
@@ -363,14 +356,10 @@ def backfill(
 
                     if status == "SUCCESS":
                         additional_success += 1
-                        print(
-                            f"  ADDITIONAL SUCCESS: {updated} rows updated"
-                        )
+                        print(f"  ADDITIONAL SUCCESS: {updated} rows updated")
                     else:
                         additional_partial += 1
-                        print(
-                            f"  ADDITIONAL PARTIAL: {updated} rows updated"
-                        )
+                        print(f"  ADDITIONAL PARTIAL: {updated} rows updated")
 
                 except Exception as error:
                     db.rollback()
@@ -394,10 +383,7 @@ def backfill(
                         )
                     except Exception as log_error:
                         db.rollback()
-                        print(
-                            "  Cannot save additional failure log: "
-                            f"{log_error}"
-                        )
+                        print(f"  Cannot save additional failure log: {log_error}")
 
         summary = {
             "tasks": total_tasks,

@@ -1,4 +1,3 @@
-
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +35,7 @@ OUTPUT_DIR = Path("ml/outputs/data_analysis")
 # 2. LOAD DATA
 # ============================================================
 
+
 def load_dataset(
     dataset_name: str,
     filename: str,
@@ -44,31 +44,22 @@ def load_dataset(
     file_path = Path(DATASET_OUTPUT_DIR) / filename
 
     if not file_path.exists():
-        raise FileNotFoundError(
-            f"Dataset not found: {file_path}"
-        )
+        raise FileNotFoundError(f"Dataset not found: {file_path}")
 
     df = pd.read_csv(file_path)
 
     if TARGET_COLUMN not in df.columns:
-        raise ValueError(
-            f"{filename} is missing column: {TARGET_COLUMN}"
-        )
+        raise ValueError(f"{filename} is missing column: {TARGET_COLUMN}")
 
     df[TARGET_COLUMN] = pd.to_numeric(
         df[TARGET_COLUMN],
         errors="coerce",
     )
 
-    invalid_count = int(
-        df[TARGET_COLUMN].isna().sum()
-    )
+    invalid_count = int(df[TARGET_COLUMN].isna().sum())
 
     if invalid_count:
-        print(
-            f"WARNING: {dataset_name} has "
-            f"{invalid_count:,} invalid rainfall values."
-        )
+        print(f"WARNING: {dataset_name} has {invalid_count:,} invalid rainfall values.")
 
     return df
 
@@ -77,21 +68,17 @@ def load_dataset(
 # 3. CLASSIFY RAINFALL
 # ============================================================
 
+
 def classify_rainfall(
     rain: pd.Series,
 ) -> pd.Series:
 
     conditions = [
         rain == 0,
-
         (rain > 0) & (rain < 0.1),
-
         (rain >= 0.1) & (rain < 2.5),
-
         (rain >= 2.5) & (rain < 7.5),
-
         (rain >= 7.5) & (rain < 20),
-
         rain >= 20,
     ]
 
@@ -110,6 +97,7 @@ def classify_rainfall(
 # 4. DISTRIBUTION SUMMARY
 # ============================================================
 
+
 def calculate_distribution(
     df: pd.DataFrame,
     dataset_name: str,
@@ -119,23 +107,18 @@ def calculate_distribution(
 
     groups = classify_rainfall(rain)
 
-    counts = (
-        groups.value_counts()
-        .reindex(RAIN_GROUPS, fill_value=0)
-    )
+    counts = groups.value_counts().reindex(RAIN_GROUPS, fill_value=0)
 
     total = len(rain)
 
-    summary = pd.DataFrame({
-        "dataset": dataset_name,
-        "rain_group": RAIN_GROUPS,
-        "count": counts.values,
-        "percentage": (
-            counts.values / total * 100
-            if total > 0
-            else 0
-        ),
-    })
+    summary = pd.DataFrame(
+        {
+            "dataset": dataset_name,
+            "rain_group": RAIN_GROUPS,
+            "count": counts.values,
+            "percentage": (counts.values / total * 100 if total > 0 else 0),
+        }
+    )
 
     return summary
 
@@ -143,6 +126,7 @@ def calculate_distribution(
 # ============================================================
 # 5. RAINFALL STATISTICS
 # ============================================================
+
 
 def calculate_statistics(
     df: pd.DataFrame,
@@ -182,23 +166,17 @@ def calculate_statistics(
     }
 
     result["zero_percentage"] = (
-        result["zero_count"] / len(rain) * 100
-        if len(rain) else 0
+        result["zero_count"] / len(rain) * 100 if len(rain) else 0
     )
 
-    result["wet_percentage"] = (
-        result["wet_count"] / len(rain) * 100
-        if len(rain) else 0
-    )
+    result["wet_percentage"] = result["wet_count"] / len(rain) * 100 if len(rain) else 0
 
     result["heavy_percentage"] = (
-        result["heavy_count"] / len(rain) * 100
-        if len(rain) else 0
+        result["heavy_count"] / len(rain) * 100 if len(rain) else 0
     )
 
     result["very_heavy_percentage"] = (
-        result["very_heavy_count"] / len(rain) * 100
-        if len(rain) else 0
+        result["very_heavy_count"] / len(rain) * 100 if len(rain) else 0
     )
 
     return result
@@ -207,6 +185,7 @@ def calculate_statistics(
 # ============================================================
 # 6. MAIN
 # ============================================================
+
 
 def main() -> None:
 
@@ -223,7 +202,6 @@ def main() -> None:
     print("=" * 90)
 
     for dataset_name, filename in DATASETS.items():
-
         print(f"\nAnalyzing {dataset_name}...")
 
         df = load_dataset(
@@ -244,10 +222,7 @@ def main() -> None:
         all_distributions.append(distribution)
         all_statistics.append(statistics)
 
-        print(
-            f"Rows: {len(df):,} | "
-            f"Valid rainfall: {statistics['valid_count']:,}"
-        )
+        print(f"Rows: {len(df):,} | Valid rainfall: {statistics['valid_count']:,}")
 
     # --------------------------------------------------------
     # Combine results
@@ -258,29 +233,19 @@ def main() -> None:
         ignore_index=True,
     )
 
-    statistics_df = pd.DataFrame(
-        all_statistics
-    )
+    statistics_df = pd.DataFrame(all_statistics)
 
-    distribution_pivot = (
-        distribution_df
-        .pivot(
-            index="rain_group",
-            columns="dataset",
-            values="percentage",
-        )
-        .reindex(RAIN_GROUPS)
-    )
+    distribution_pivot = distribution_df.pivot(
+        index="rain_group",
+        columns="dataset",
+        values="percentage",
+    ).reindex(RAIN_GROUPS)
 
-    count_pivot = (
-        distribution_df
-        .pivot(
-            index="rain_group",
-            columns="dataset",
-            values="count",
-        )
-        .reindex(RAIN_GROUPS)
-    )
+    count_pivot = distribution_df.pivot(
+        index="rain_group",
+        columns="dataset",
+        values="count",
+    ).reindex(RAIN_GROUPS)
 
     # --------------------------------------------------------
     # Display results
@@ -290,11 +255,7 @@ def main() -> None:
     print("RAINFALL DISTRIBUTION (%)")
     print("=" * 90)
 
-    print(
-        distribution_pivot.to_string(
-            float_format=lambda x: f"{x:.4f}%"
-        )
-    )
+    print(distribution_pivot.to_string(float_format=lambda x: f"{x:.4f}%"))
 
     print("\n" + "=" * 90)
     print("RAINFALL COUNTS")
@@ -322,13 +283,9 @@ def main() -> None:
         index=False,
     )
 
-    distribution_pivot.to_csv(
-        OUTPUT_DIR / "rainfall_distribution_percentage.csv"
-    )
+    distribution_pivot.to_csv(OUTPUT_DIR / "rainfall_distribution_percentage.csv")
 
-    count_pivot.to_csv(
-        OUTPUT_DIR / "rainfall_distribution_counts.csv"
-    )
+    count_pivot.to_csv(OUTPUT_DIR / "rainfall_distribution_counts.csv")
 
     statistics_df.to_csv(
         OUTPUT_DIR / "rainfall_statistics.csv",
