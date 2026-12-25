@@ -1,25 +1,5 @@
 
-"""Stage 1: WET_LGBM wet/dry classification.
-
-Features: BASE + TEMPORAL + SPATIAL
-          + SPATIAL_DYNAMICS
-          + TEMPERATURE_DYNAMICS
-          + HUMIDITY_DYNAMICS
-
-Data protocol:
-    Train       : 2017-2022
-    Calibration : 2023
-    Evaluation  : 2024
-
-IMPORTANT:
-    - Only train.csv and validation.csv are loaded.
-    - test.csv is NEVER loaded.
-    - Threshold is calibrated on 2023 only.
-    - Final Stage 1 evaluation is performed on 2024.
-    
-Run from project root:
-    python -m ml.training.stage1_wet_classification
-"""
+"""Stage 1: WET_LGBM wet/dry classification."""
 
 from pathlib import Path
 
@@ -44,8 +24,12 @@ from sklearn.metrics import (
 from ml.config import (
     TARGET_COLUMN,
     TIME_COLUMN,
-    FEATURE_COLUMNS,
+    ALL_FEATURE_COLUMNS,
     RAINFALL_OUTPUT_DIR,
+    CALIBRATION_YEAR,
+    EVALUATION_YEAR,
+    RAIN_THRESHOLD,
+    RANDOM_STATE
 )
 
 from ml.training import selected_models as sm
@@ -54,60 +38,8 @@ from ml.training import selected_models as sm
 # ============================================================
 # CONFIGURATION
 # ============================================================
-
-RAIN_THRESHOLD = 0.1
-
-CALIBRATION_YEAR = 2023
-EVALUATION_YEAR = 2024
-
-BASE_FEATURES = list(FEATURE_COLUMNS)
-
-TEMPORAL_FEATURES = [
-    "rain_delta_1h",
-    "rain_delta_3h",
-    "rain_recent_vs_previous_3h",
-]
-
-SPATIAL_FEATURES = [
-    "spatial_rain_mean_other_grids",
-    "spatial_rain_max_other_grids",
-    "spatial_rain_std_other_grids",
-    "spatial_rain_nearest_1",
-    "spatial_rain_nearest_2",
-    "spatial_precip_mean_other_grids",
-    "spatial_precip_max_other_grids",
-]
-
-SPATIAL_DYNAMICS_FEATURES = [
-    "spatial_rain_contrast_mean",
-    "spatial_rain_contrast_max",
-    "spatial_rain_cv",
-    "spatial_nearest_gradient",
-    "spatial_nearest_gap",
-    "spatial_precip_contrast_mean",
-]
-
-TEMPERATURE_DYNAMICS_FEATURES = [
-    "temperature_change_1h",
-    "temperature_change_3h",
-]
-
-HUMIDITY_DYNAMICS_FEATURES = [
-    "humidity_change_1h",
-    "humidity_change_3h",
-]
-
 EXPERIMENT_NAME = "WET_LGBM"
 FEATURE_SET_NAME = "ALL_ENGINEERED_FEATURES"
-
-ALL_FEATURE_COLUMNS = (
-    BASE_FEATURES
-    + TEMPORAL_FEATURES
-    + SPATIAL_FEATURES
-    + SPATIAL_DYNAMICS_FEATURES
-    + TEMPERATURE_DYNAMICS_FEATURES
-    + HUMIDITY_DYNAMICS_FEATURES
-)
 
 OUTPUT_DIR = (
     RAINFALL_OUTPUT_DIR
@@ -115,8 +47,6 @@ OUTPUT_DIR = (
 )
 
 MODEL_PATH = OUTPUT_DIR / "wet_lgbm.joblib"
-
-RANDOM_STATE = 42
 
 CLASSIFICATION_THRESHOLDS = np.round(
     np.arange(0.05, 0.951, 0.01),

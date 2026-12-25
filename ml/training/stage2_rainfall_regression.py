@@ -17,18 +17,6 @@ Temporal protocol:
     Train       : 2017-2022
     Calibration : 2023
     Evaluation  : 2024
-
-IMPORTANT:
-    - Only train.csv and validation.csv are loaded.
-    - test.csv is never loaded.
-    - Stage 2 trains only on target_rain > 0.1.
-    - Stage 1 is loaded and kept frozen.
-    - Sample weights are applied during training.
-    - Model predictions are inverse-transformed using expm1.
-    - No model selection using 2025-2026 data.
-
-Run:
-    python -m ml.training.stage2_rainfall_regression
 """
 
 from __future__ import annotations
@@ -58,6 +46,13 @@ from ml.config import (
     TARGET_COLUMN,
     TIME_COLUMN,
     RAINFALL_OUTPUT_DIR,
+    TRAIN_END_YEAR,
+    CALIBRATION_YEAR,
+    EVALUATION_YEAR, 
+    RAIN_THRESHOLD as WET_THRESHOLD,
+    RANDOM_STATE,
+    ALL_FEATURE_COLUMNS as FEATURE_COLUMNS,
+    FEATURE_SET_NAME
 )
 
 from ml.training import selected_models as sm
@@ -66,17 +61,6 @@ from ml.training import selected_models as sm
 # ============================================================
 # 1. CONFIGURATION
 # ============================================================
-
-RANDOM_STATE = 42
-
-WET_THRESHOLD = 0.1
-
-TRAIN_END_YEAR = 2022
-CALIBRATION_YEAR = 2023
-EVALUATION_YEAR = 2024
-
-FEATURE_SET_NAME = "R18"
-FEATURE_COLUMNS = list(sm.R18_FEATURES)
 
 OUTPUT_DIR = (
     Path(RAINFALL_OUTPUT_DIR)
@@ -136,7 +120,6 @@ WEIGHT_PROFILES = {
         "very_heavy": 8.0,
     },
 }
-
 
 # ============================================================
 # 3. DATA LOADING AND FEATURE ENGINEERING

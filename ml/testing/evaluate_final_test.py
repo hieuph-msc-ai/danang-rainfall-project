@@ -19,7 +19,12 @@ from sklearn.metrics import (
 )
 
 from ml.training import selected_models as sm
-from ml.config import TARGET_COLUMN, TIME_COLUMN
+from ml.config import (
+    TARGET_COLUMN,
+    TIME_COLUMN,
+    RAIN_THRESHOLD as WET_THRESHOLD,
+    ALL_FEATURE_COLUMNS
+)
 
 
 # ============================================================
@@ -47,13 +52,8 @@ OUTPUT_DIR = (
 )
 
 STAGE1_THRESHOLD = 0.38
-WET_THRESHOLD = 0.1
-
 HEAVY_THRESHOLD = 7.5
 VERY_HEAVY_THRESHOLD = 20.0
-
-R18_FEATURES = list(sm.R18_FEATURES)
-
 
 # ============================================================
 # 2. ARTIFACT HELPERS
@@ -415,14 +415,14 @@ def load_frozen_models():
 
     validate_model_features(
         stage2_model,
-        R18_FEATURES,
-        "Stage 2 R18",
+        ALL_FEATURE_COLUMNS,
+        "Stage 2",
     )
 
-    if len(R18_FEATURES) != 52:
+    if len(ALL_FEATURE_COLUMNS) != 52:
         raise ValueError(
-            f"R18 phải có 52 features, "
-            f"hiện tại có {len(R18_FEATURES)}."
+            f"Stage 2 phải có 52 features, "
+            f"hiện tại có {len(ALL_FEATURE_COLUMNS)}."
         )
 
     print(f"Stage 1 model: {type(stage1_model)}")
@@ -430,7 +430,7 @@ def load_frozen_models():
     print(f"Stage 1 threshold: {saved_threshold}")
 
     print(f"Stage 2 model: {type(stage2_model)}")
-    print(f"Stage 2 R18 features: {len(R18_FEATURES)}")
+    print(f"Stage 2 features: {len(ALL_FEATURE_COLUMNS)}")
 
     return (
         stage1_model,
@@ -448,7 +448,7 @@ def prepare_test_features(test_df):
     print("\n[3/8] Building test features...")
 
     # Reuse the same feature engineering function
-    # used by the frozen R18 pipeline.
+    # used by the test pipeline.
     test_features = sm.add_features(
         test_df.copy(),
         "final_test",
@@ -495,15 +495,15 @@ def run_inference(
 
     print("Stage 1 completed.")
 
-    print("\n[5/8] Running Stage 2 R18 regressor...")
+    print("\n[5/8] Running Stage 2 regressor...")
 
     X_stage2 = check_features(
         df,
-        R18_FEATURES,
-        "Stage 2 R18",
+        ALL_FEATURE_COLUMNS,
+        "Stage 2",
     )
 
-    # R18 predicts log1p(target_rain).
+    # Stage 2 predicts log1p(target_rain).
     predicted_log_amount = stage2_model.predict(
         X_stage2
     )
@@ -879,7 +879,7 @@ def main():
 
     print("=" * 90)
     print("FINAL TEST EVALUATION")
-    print("Frozen Stage 1 + Frozen R18")
+    print("Frozen Stage 1 + Stage 2")
     print("=" * 90)
 
     # 1. Load test only.
