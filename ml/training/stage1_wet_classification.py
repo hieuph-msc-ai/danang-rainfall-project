@@ -203,12 +203,14 @@ def load_stage1_data():
                 f"Missing column in validation data: {column}"
             )
 
+    # Chỉ loại bỏ mẫu thiếu target hoặc timestamp.
+    # Giữ lại các mẫu có feature bị NaN để LightGBM tự xử lý.
     train_df = train_df.dropna(
-        subset=ALL_FEATURE_COLUMNS + [TARGET_COLUMN, TIME_COLUMN]
+        subset=[TARGET_COLUMN, TIME_COLUMN]
     ).copy()
 
     validation_df = validation_df.dropna(
-        subset=ALL_FEATURE_COLUMNS + [TARGET_COLUMN, TIME_COLUMN]
+        subset=[TARGET_COLUMN, TIME_COLUMN]
     ).copy()
 
     calibration_df = validation_df[

@@ -2,25 +2,29 @@
 """
 Stage 2 - Conditional Rainfall Regression
 
-Two retained candidate models:
-    1. LGBM_GAMMA
-    2. LGBM_HUBER
+Selected Stage 2 model:
+    LGBM_GAMMA_WEIGHTED_LOG1P
 
-Wet definition:
-    target_rain > 0.1 mm/h
-
-Feature set:
-    R18 - 52 features from selected_models.py
+Training:
+    - Conditional regression: target_rain > 0.1 mm/h
+    - Objective: Gamma
+    - Target: log1p(target_rain)
+    - Sample weights: strong intensity-aware profile
+    - Early stopping: 2023 calibration data
+    - Evaluation: 2024
 
 Temporal protocol:
     Train       : 2017-2022
-    Calibration : 2023 (early stopping)
+    Calibration : 2023
     Evaluation  : 2024
 
 IMPORTANT:
     - Only train.csv and validation.csv are loaded.
     - test.csv is never loaded.
     - Stage 2 trains only on target_rain > 0.1.
+    - Stage 1 is loaded and kept frozen.
+    - Sample weights are applied during training.
+    - Model predictions are inverse-transformed using expm1.
     - No model selection using 2025-2026 data.
 
 Run:
@@ -72,7 +76,6 @@ CALIBRATION_YEAR = 2023
 EVALUATION_YEAR = 2024
 
 FEATURE_SET_NAME = "R18"
-
 FEATURE_COLUMNS = list(sm.R18_FEATURES)
 
 OUTPUT_DIR = (
@@ -80,25 +83,22 @@ OUTPUT_DIR = (
     / "stage2_rainfall_regression"
 )
 
-# Stage 1 artifacts.
 STAGE1_DIR = (
     Path(RAINFALL_OUTPUT_DIR)
     / "stage1_wet_classification"
 )
 
-STAGE1_MODEL_PATH = (
-    STAGE1_DIR / "wet_lgbm.joblib"
-)
+STAGE1_MODEL_PATH = STAGE1_DIR / "wet_lgbm.joblib"
+STAGE1_CONFIG_PATH = STAGE1_DIR / "stage1_config.json"
 
-STAGE1_CONFIG_PATH = (
-    STAGE1_DIR / "stage1_config.json"
-)
-
-# If automatic threshold loading fails, set the saved
-# Stage 1 probability threshold here.
-# Example: 0.41
 STAGE1_THRESHOLD_OVERRIDE = None
 
+MODEL_NAME = "LGBM_GAMMA_WEIGHTED_LOG1P"
+
+MODEL_PATH = (
+    OUTPUT_DIR
+    / f"{MODEL_NAME.lower()}_model.joblib"
+)
 
 # ============================================================
 # 2. LIGHTGBM PARAMETERS
@@ -121,14 +121,19 @@ LGBM_COMMON_PARAMS = {
     "force_col_wise": True,
 }
 
-LGBM_EXPERIMENTS = {
-    "LGBM_GAMMA": {
-        "objective": "gamma",
-    },
+LGBM_EXPERIMENT = {
+    "objective": "gamma",
+    "weighted": True,
+    "target_transform": "log1p",
+    "weight_profile": "strong",
+}
 
-    "LGBM_HUBER": {
-        "objective": "huber",
-        "alpha": 0.9,
+WEIGHT_PROFILES = {
+    "strong": {
+        "light": 1.0,
+        "moderate": 2.0,
+        "heavy": 4.0,
+        "very_heavy": 8.0,
     },
 }
 
@@ -141,8 +146,7 @@ def load_and_prepare_data():
 
     print("\nLoading train.csv and validation.csv...")
 
-    # selected_models.load_datasets() loads only:
-    # train.csv and validation.csv.
+    # Only train.csv and validation.csv.
     train_df, validation_df = sm.load_datasets()
 
     print(f"Original train rows      : {len(train_df):,}")
@@ -172,28 +176,18 @@ def load_and_prepare_data():
         "Stage 2 validation",
     )
 
-    # --------------------------------------------------------
     # Train: 2017-2022
-    # --------------------------------------------------------
-
     train_engineered = train_engineered.loc[
-        train_engineered[TIME_COLUMN].dt.year
-        <= TRAIN_END_YEAR
+        train_engineered[TIME_COLUMN].dt.year <= TRAIN_END_YEAR
     ].copy()
 
-    # --------------------------------------------------------
     # Calibration: 2023
-    # --------------------------------------------------------
-
     calibration_df = validation_engineered.loc[
         validation_engineered[TIME_COLUMN].dt.year
         == CALIBRATION_YEAR
     ].copy()
 
-    # --------------------------------------------------------
     # Evaluation: 2024
-    # --------------------------------------------------------
-
     evaluation_df = validation_engineered.loc[
         validation_engineered[TIME_COLUMN].dt.year
         == EVALUATION_YEAR
@@ -216,12 +210,10 @@ def load_and_prepare_data():
 
 
 # ============================================================
-# 5. STAGE 1 ARTIFACT LOADING
+# 4. STAGE 1 ARTIFACT LOADING
 # ============================================================
 
-def find_threshold_in_dict(
-    data: Any,
-) -> float | None:
+def find_threshold_in_dict(data: Any) -> float | None:
 
     if not isinstance(data, dict):
         return None
@@ -238,7 +230,6 @@ def find_threshold_in_dict(
     for key, value in data.items():
 
         if key in threshold_keys:
-
             try:
                 return float(value)
             except (TypeError, ValueError):
@@ -254,9 +245,7 @@ def find_threshold_in_dict(
     return None
 
 
-def extract_classifier(
-    artifact: Any,
-):
+def extract_classifier(artifact: Any):
 
     if hasattr(artifact, "predict_proba"):
         return artifact
@@ -273,10 +262,7 @@ def extract_classifier(
         for key in possible_keys:
 
             if key in artifact:
-
-                result = extract_classifier(
-                    artifact[key]
-                )
+                result = extract_classifier(artifact[key])
 
                 if result is not None:
                     return result
@@ -289,87 +275,45 @@ def load_stage1_artifacts():
     classifier = None
     probability_threshold = STAGE1_THRESHOLD_OVERRIDE
 
-    # --------------------------------------------------------
-    # Load classifier
-    # --------------------------------------------------------
-
-    if STAGE1_MODEL_PATH.exists():
-
-        try:
-
-            artifact = joblib.load(
-                STAGE1_MODEL_PATH
-            )
-
-            classifier = extract_classifier(
-                artifact
-            )
-
-            if classifier is None:
-                warnings.warn(
-                    "Stage 1 artifact does not contain "
-                    "a compatible predict_proba model."
-                )
-
-            else:
-                print(
-                    f"\nLoaded Stage 1 model: "
-                    f"{STAGE1_MODEL_PATH}"
-                )
-
-                if probability_threshold is None:
-
-                    probability_threshold = (
-                        find_threshold_in_dict(
-                            artifact
-                        )
-                    )
-
-        except Exception as exc:
-
-            warnings.warn(
-                f"Cannot load Stage 1 model: {exc}"
-            )
-
-    else:
-
+    if not STAGE1_MODEL_PATH.exists():
         warnings.warn(
             f"Stage 1 model not found: {STAGE1_MODEL_PATH}"
         )
+    else:
 
-    # --------------------------------------------------------
-    # Load saved threshold from config
-    # --------------------------------------------------------
+        artifact = joblib.load(STAGE1_MODEL_PATH)
+
+        classifier = extract_classifier(artifact)
+
+        if classifier is None:
+            warnings.warn(
+                "Stage 1 artifact does not contain "
+                "a compatible predict_proba model."
+            )
+        else:
+            print(f"\nLoaded frozen Stage 1 model: {STAGE1_MODEL_PATH}")
+
+            if probability_threshold is None:
+                probability_threshold = find_threshold_in_dict(
+                    artifact
+                )
 
     if (
         probability_threshold is None
         and STAGE1_CONFIG_PATH.exists()
     ):
 
-        try:
+        with STAGE1_CONFIG_PATH.open(
+            "r",
+            encoding="utf-8",
+        ) as file:
+            config = json.load(file)
 
-            with STAGE1_CONFIG_PATH.open(
-                "r",
-                encoding="utf-8",
-            ) as file:
-
-                config = json.load(file)
-
-            probability_threshold = (
-                find_threshold_in_dict(config)
-            )
-
-        except Exception as exc:
-
-            warnings.warn(
-                f"Cannot read Stage 1 config: {exc}"
-            )
+        probability_threshold = find_threshold_in_dict(config)
 
     if probability_threshold is not None:
 
-        probability_threshold = float(
-            probability_threshold
-        )
+        probability_threshold = float(probability_threshold)
 
         print(
             "Stage 1 probability threshold: "
@@ -377,7 +321,6 @@ def load_stage1_artifacts():
         )
 
     else:
-
         print(
             "Stage 1 threshold unavailable. "
             "Integrated evaluation will be skipped."
@@ -387,8 +330,9 @@ def load_stage1_artifacts():
 
 
 # ============================================================
-# 6. BUILD STAGE 2 DATA
+# 5. BUILD STAGE 2 DATA
 # ============================================================
+
 
 def build_stage2_data(
     train_df: pd.DataFrame,
@@ -396,12 +340,7 @@ def build_stage2_data(
     evaluation_df: pd.DataFrame,
 ):
 
-    # All rows are retained for 2024 prediction.
-    # Only actual wet samples are used for conditional metrics.
-
-    train_y_all = train_df[
-        TARGET_COLUMN
-    ].to_numpy(dtype=float)
+    train_y_all = train_df[TARGET_COLUMN].to_numpy(dtype=float)
 
     calibration_y_all = calibration_df[
         TARGET_COLUMN
@@ -411,39 +350,19 @@ def build_stage2_data(
         TARGET_COLUMN
     ].to_numpy(dtype=float)
 
-    train_mask = (
-        train_y_all > WET_THRESHOLD
-    )
+    train_mask = train_y_all > WET_THRESHOLD
+    calibration_mask = calibration_y_all > WET_THRESHOLD
+    evaluation_mask = evaluation_y_all > WET_THRESHOLD
 
-    calibration_mask = (
-        calibration_y_all > WET_THRESHOLD
-    )
-
-    evaluation_mask = (
-        evaluation_y_all > WET_THRESHOLD
-    )
-
-    train_x = train_df[
-        FEATURE_COLUMNS
-    ].copy()
-
-    calibration_x = calibration_df[
-        FEATURE_COLUMNS
-    ].copy()
-
+    train_x = train_df[FEATURE_COLUMNS].copy()
+    calibration_x = calibration_df[FEATURE_COLUMNS].copy()
     evaluation_x = evaluation_df[FEATURE_COLUMNS].copy()
-    evaluation_y = evaluation_df[TARGET_COLUMN].copy()
 
-    # Conditional training samples.
-    train_wet_x = train_x.loc[
-        train_mask
-    ].copy()
+    # Conditional training samples: wet only
+    train_wet_x = train_x.loc[train_mask].copy()
+    train_wet_y = train_y_all[train_mask]
 
-    train_wet_y = train_y_all[
-        train_mask
-    ]
-
-    # Conditional calibration samples.
+    # Conditional calibration samples: wet only
     calibration_wet_x = calibration_x.loc[
         calibration_mask
     ].copy()
@@ -452,7 +371,7 @@ def build_stage2_data(
         calibration_mask
     ]
 
-    # Conditional evaluation samples.
+    # Conditional evaluation samples: wet only
     evaluation_wet_x = evaluation_x.loc[
         evaluation_mask
     ].copy()
@@ -462,19 +381,13 @@ def build_stage2_data(
     ]
 
     if len(train_wet_x) == 0:
-        raise ValueError(
-            "No wet training samples."
-        )
+        raise ValueError("No wet training samples.")
 
     if len(calibration_wet_x) == 0:
-        raise ValueError(
-            "No wet calibration samples."
-        )
+        raise ValueError("No wet calibration samples.")
 
     if len(evaluation_wet_x) == 0:
-        raise ValueError(
-            "No wet evaluation samples."
-        )
+        raise ValueError("No wet evaluation samples.")
 
     return {
         "train_x": train_wet_x,
@@ -483,33 +396,119 @@ def build_stage2_data(
         "calibration_x": calibration_wet_x,
         "calibration_y": calibration_wet_y,
 
+        # All 2024 rows, required for integrated evaluation.
         "evaluation_x": evaluation_x,
-        "evaluation_y": evaluation_y,
+        "evaluation_y": evaluation_y_all,
 
+        # Wet-only 2024 rows, required for conditional evaluation.
         "evaluation_wet_x": evaluation_wet_x,
         "evaluation_wet_y": evaluation_wet_y,
-
         "evaluation_wet_mask": evaluation_mask,
     }
 
 
 # ============================================================
-# 7. LIGHTGBM TRAINING
+# 6. SAMPLE WEIGHTS
 # ============================================================
 
-def train_lightgbm(
-    experiment_name: str,
-    data: dict,
-):
+def make_rainfall_sample_weights(
+    y: np.ndarray,
+    profile_name: str,
+) -> np.ndarray:
 
-    try:
-        from lightgbm import (
-            LGBMRegressor,
-            early_stopping,
+    y = np.asarray(y, dtype=float)
+
+    if profile_name not in WEIGHT_PROFILES:
+        raise ValueError(
+            f"Unknown weight profile: {profile_name}"
         )
 
-    except ImportError as exc:
+    config = WEIGHT_PROFILES[profile_name]
 
+    weights = np.select(
+        [
+            (y > WET_THRESHOLD) & (y < 2.5),
+            (y >= 2.5) & (y < 7.5),
+            (y >= 7.5) & (y < 20.0),
+            y >= 20.0,
+        ],
+        [
+            config["light"],
+            config["moderate"],
+            config["heavy"],
+            config["very_heavy"],
+        ],
+        default=1.0,
+    ).astype(float)
+
+    # Normalize mean weight to 1.
+    mean_weight = float(weights.mean())
+
+    if mean_weight > 0:
+        weights /= mean_weight
+
+    return weights
+
+
+# ============================================================
+# 7. TARGET TRANSFORMATION AND EVALUATION METRIC
+# ============================================================
+
+def inverse_log1p_predictions(
+    predictions: np.ndarray,
+) -> np.ndarray:
+
+    predictions = np.asarray(predictions, dtype=float)
+
+    with np.errstate(over="raise", invalid="raise"):
+        try:
+            result = np.expm1(predictions)
+        except FloatingPointError as exc:
+            raise ValueError(
+                "Inverse log1p generated overflow. "
+                "Inspect the model predictions before evaluation."
+            ) from exc
+
+    if not np.all(np.isfinite(result)):
+        raise ValueError(
+            "Non-finite rainfall predictions after inverse log1p."
+        )
+
+    return np.maximum(result, 0.0)
+
+
+def original_scale_l1(y_true, y_pred):
+
+    # LightGBM supplies y_true and y_pred on the transformed
+    # target scale because training uses log1p(target_rain).
+
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
+
+    y_true_mm = inverse_log1p_predictions(y_true)
+    y_pred_mm = inverse_log1p_predictions(y_pred)
+
+    mae = mean_absolute_error(
+        y_true_mm,
+        y_pred_mm,
+    )
+
+    return (
+        "mae_mm_h",
+        float(mae),
+        False,
+    )
+
+
+# ============================================================
+# 8. LIGHTGBM TRAINING
+# ============================================================
+
+def train_lightgbm(data: dict):
+
+    try:
+        from lightgbm import LGBMRegressor, early_stopping
+    except ImportError as exc:
         raise ImportError(
             "LightGBM is not installed. "
             "Run: pip install lightgbm"
@@ -517,31 +516,93 @@ def train_lightgbm(
 
     params = {
         **LGBM_COMMON_PARAMS,
-        **LGBM_EXPERIMENTS[experiment_name],
+        "objective": LGBM_EXPERIMENT["objective"],
     }
 
-    model = LGBMRegressor(
-        **params
+    model = LGBMRegressor(**params)
+
+    # Original rainfall target in mm/h.
+    train_y = np.asarray(data["train_y"], dtype=float)
+    calibration_y = np.asarray(data["calibration_y"], dtype=float)
+
+    # --------------------------------------------------------
+    # Correct target transformation
+    # --------------------------------------------------------
+
+    fit_train_y = np.log1p(train_y)
+    fit_calibration_y = np.log1p(calibration_y)
+
+    if np.any(fit_train_y <= 0):
+        raise ValueError(
+            "Gamma objective requires strictly positive transformed "
+            "training targets. Check wet filtering."
+        )
+
+    if np.any(fit_calibration_y <= 0):
+        raise ValueError(
+            "Gamma objective requires strictly positive transformed "
+            "calibration targets. Check wet filtering."
+        )
+
+    # --------------------------------------------------------
+    # Sample weights calculated from ORIGINAL rainfall values
+    # --------------------------------------------------------
+
+    train_weights = make_rainfall_sample_weights(
+        train_y,
+        LGBM_EXPERIMENT["weight_profile"],
     )
 
-    print("\n" + "=" * 90)
-    print(f"TRAINING {experiment_name}")
-    print("=" * 90)
+    print("\nSample weight configuration:")
+    print(f"Profile: {LGBM_EXPERIMENT['weight_profile']}")
+
+    for label, lower, upper, weight in [
+        ("Light", WET_THRESHOLD, 2.5, 1.0),
+        ("Moderate", 2.5, 7.5, 2.0),
+        ("Heavy", 7.5, 20.0, 4.0),
+        ("Very heavy", 20.0, np.inf, 8.0),
+    ]:
+
+        if np.isinf(upper):
+            mask = train_y >= lower
+        else:
+            mask = (train_y >= lower) & (train_y < upper)
+
+        print(
+            f"{label:12s}: "
+            f"n={int(mask.sum()):,}, "
+            f"base_weight={weight:.1f}"
+        )
+
+    print(f"Normalized mean sample weight: {train_weights.mean():.6f}")
+
+    # --------------------------------------------------------
+    # Training
+    # --------------------------------------------------------
+
+    print("\n" + "=" * 100)
+    print(f"TRAINING {MODEL_NAME}")
+    print(f"Objective       : {LGBM_EXPERIMENT['objective']}")
+    print(f"Weighted        : {LGBM_EXPERIMENT['weighted']}")
+    print(f"Weight profile  : {LGBM_EXPERIMENT['weight_profile']}")
+    print(f"Target transform: log1p")
+    print("=" * 100)
 
     model.fit(
         data["train_x"],
-        data["train_y"],
+        fit_train_y,
         eval_X=data["calibration_x"],
-        eval_y=data["calibration_y"],
-        eval_metric="l1",
+        eval_y=fit_calibration_y,
+        eval_metric=original_scale_l1,
+        sample_weight=train_weights,
         callbacks=[
             early_stopping(
                 stopping_rounds=100,
+                first_metric_only=True,
                 verbose=False,
             )
         ],
     )
-
 
     best_iteration = getattr(
         model,
@@ -552,15 +613,13 @@ def train_lightgbm(
     if not best_iteration:
         best_iteration = model.n_estimators
 
-    print(
-        f"Best iteration: {best_iteration}"
-    )
+    print(f"\nBest iteration: {best_iteration}")
 
     return model, int(best_iteration)
 
 
 # ============================================================
-# 8. PREDICTION
+# 9. PREDICTION
 # ============================================================
 
 def predict_amount(
@@ -568,17 +627,20 @@ def predict_amount(
     x: pd.DataFrame,
 ) -> np.ndarray:
 
-    predictions = model.predict(x)
-
-    predictions = np.asarray(
-        predictions,
+    # Model predicts log1p(rainfall).
+    raw_predictions = np.asarray(
+        model.predict(x),
         dtype=float,
     )
 
-    # Rainfall cannot be negative.
-    predictions = np.maximum(
-        predictions,
-        0.0,
+    if not np.all(np.isfinite(raw_predictions)):
+        raise ValueError(
+            "Model returned non-finite predictions."
+        )
+
+    # Convert log1p(mm/h) back to mm/h.
+    predictions = inverse_log1p_predictions(
+        raw_predictions
     )
 
     return predictions
@@ -593,45 +655,26 @@ def calculate_regression_metrics(
     y_pred: np.ndarray,
 ) -> dict:
 
-    y_true = np.asarray(
-        y_true,
-        dtype=float,
-    )
-
-    y_pred = np.asarray(
-        y_pred,
-        dtype=float,
-    )
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
 
     return {
         "mae": float(
-            mean_absolute_error(
-                y_true,
-                y_pred,
-            )
+            mean_absolute_error(y_true, y_pred)
         ),
 
         "rmse": float(
             np.sqrt(
-                mean_squared_error(
-                    y_true,
-                    y_pred,
-                )
+                mean_squared_error(y_true, y_pred)
             )
         ),
 
         "r2": float(
-            r2_score(
-                y_true,
-                y_pred,
-            )
+            r2_score(y_true, y_pred)
         ),
 
         "median_ae": float(
-            median_absolute_error(
-                y_true,
-                y_pred,
-            )
+            median_absolute_error(y_true, y_pred)
         ),
 
         "bias": float(
@@ -757,19 +800,15 @@ def evaluate_integrated_system(
         probabilities >= stage1_threshold
     ).astype(int)
 
-    # Stage 1 decides whether it rains.
-    # Stage 2 predicts rainfall amount.
     integrated_predictions = np.where(
         predicted_wet == 1,
         amount_predictions,
         0.0,
     )
 
-    regression_metrics = (
-        calculate_regression_metrics(
-            evaluation_y,
-            integrated_predictions,
-        )
+    regression_metrics = calculate_regression_metrics(
+        evaluation_y,
+        integrated_predictions,
     )
 
     wet_metrics = calculate_wet_metrics(
@@ -791,10 +830,7 @@ def evaluate_integrated_system(
 # 13. FEATURE IMPORTANCE
 # ============================================================
 
-def save_feature_importance(
-    model: Any,
-    experiment_name: str,
-):
+def save_feature_importance(model: Any):
 
     if not hasattr(model, "feature_importances_"):
         return
@@ -812,18 +848,16 @@ def save_feature_importance(
     ).reset_index(drop=True)
 
     importance.to_csv(
-        OUTPUT_DIR
-        / f"{experiment_name.lower()}_feature_importance.csv",
+        OUTPUT_DIR / f"{MODEL_NAME.lower()}_feature_importance.csv",
         index=False,
     )
 
 
 # ============================================================
-# 14. EVALUATE ONE MODEL
+# 14. EVALUATE MODEL
 # ============================================================
 
 def evaluate_experiment(
-    experiment_name: str,
     model: Any,
     best_iteration: int,
     data: dict,
@@ -832,36 +866,34 @@ def evaluate_experiment(
     stage1_threshold: float | None,
 ):
 
-    # Predict all 2024 rows for possible integration.
     amount_predictions = predict_amount(
         model,
         data["evaluation_x"],
     )
 
-    # --------------------------------------------------------
-    # Conditional regression:
-    # actual target_rain > 0.1 only
-    # --------------------------------------------------------
-
     wet_predictions = amount_predictions[
         data["evaluation_wet_mask"]
     ]
 
-    conditional_metrics = (
-        calculate_regression_metrics(
-            data["evaluation_wet_y"],
-            wet_predictions,
-        )
+    conditional_metrics = calculate_regression_metrics(
+        data["evaluation_wet_y"],
+        wet_predictions,
     )
 
     result = {
-        "model": experiment_name,
+        "model": MODEL_NAME,
         "feature_set": FEATURE_SET_NAME,
         "feature_count": len(FEATURE_COLUMNS),
+        "objective": LGBM_EXPERIMENT["objective"],
+        "weighted": LGBM_EXPERIMENT["weighted"],
+        "weight_profile": LGBM_EXPERIMENT["weight_profile"],
+        "target_transform": "log1p",
         "best_iteration": best_iteration,
+
         "train_wet_rows": len(data["train_y"]),
         "calibration_wet_rows": len(data["calibration_y"]),
         "evaluation_wet_rows": len(data["evaluation_wet_y"]),
+
         "conditional_mae_mm_h": conditional_metrics["mae"],
         "conditional_rmse_mm_h": conditional_metrics["rmse"],
         "conditional_r2": conditional_metrics["r2"],
@@ -869,54 +901,34 @@ def evaluate_experiment(
         "conditional_bias_mm_h": conditional_metrics["bias"],
     }
 
-    # --------------------------------------------------------
-    # Integrated system:
-    # Stage 1 + Stage 2
-    # --------------------------------------------------------
-
     integrated_predictions = None
 
-    if (
-        stage1_model is not None
-        and stage1_threshold is not None
-    ):
+    if stage1_model is not None and stage1_threshold is not None:
 
-        (
-            integrated_predictions,
-            integrated_metrics,
-        ) = evaluate_integrated_system(
-            stage1_model=stage1_model,
-            stage1_threshold=stage1_threshold,
-            evaluation_x=data["evaluation_x"],
-            evaluation_y=data["evaluation_y"],
-            amount_predictions=amount_predictions,
+        integrated_predictions, integrated_metrics = (
+            evaluate_integrated_system(
+                stage1_model=stage1_model,
+                stage1_threshold=stage1_threshold,
+                evaluation_x=data["evaluation_x"],
+                evaluation_y=data["evaluation_y"],
+                amount_predictions=amount_predictions,
+            )
         )
 
         for key, value in integrated_metrics.items():
-
             result[f"integrated_{key}"] = value
-
-    # --------------------------------------------------------
-    # Save predictions
-    # --------------------------------------------------------
 
     prediction_df = pd.DataFrame(
         {
-            TIME_COLUMN: evaluation_df[
-                TIME_COLUMN
-            ].to_numpy(),
-
+            TIME_COLUMN: evaluation_df[TIME_COLUMN].to_numpy(),
             "actual_rain": data["evaluation_y"],
-
             "actual_wet": (
                 data["evaluation_y"] > WET_THRESHOLD
             ).astype(int),
 
-            f"{experiment_name}_amount_prediction": (
-                amount_predictions
-            ),
+            f"{MODEL_NAME}_amount_prediction": amount_predictions,
 
-            f"{experiment_name}_amount_error": (
+            f"{MODEL_NAME}_amount_error": (
                 amount_predictions - data["evaluation_y"]
             ),
         }
@@ -925,32 +937,36 @@ def evaluate_experiment(
     if integrated_predictions is not None:
 
         prediction_df[
-            f"{experiment_name}_integrated_prediction"
+            f"{MODEL_NAME}_integrated_prediction"
         ] = integrated_predictions
 
-    prediction_df.to_csv(
+    prediction_path = (
         OUTPUT_DIR
-        / f"{experiment_name.lower()}_predictions_2024.csv",
+        / f"{MODEL_NAME.lower()}_predictions_2024.csv"
+    )
+
+    prediction_df.to_csv(
+        prediction_path,
         index=False,
     )
+
+    print(f"\nSaved predictions: {prediction_path}")
 
     return result, prediction_df
 
 
 # ============================================================
-# 15. MAIN
+# 15. REMOVE UNUSED MODEL ARTIFACTS
 # ============================================================
 
 def remove_unused_model_artifacts():
-    """Remove artifacts for experiments no longer retained."""
 
-    obsolete_experiments = [
-        "lgbm_reg",
-        "xgb_reg",
-        "lgbm_tweedie",
+    removed_experiments = [
+        "lgbm_gamma_base",
+        "lgbm_gamma_log1p",
     ]
 
-    obsolete_suffixes = [
+    artifact_suffixes = [
         "_model.joblib",
         "_predictions_2024.csv",
         "_feature_importance.csv",
@@ -958,20 +974,30 @@ def remove_unused_model_artifacts():
 
     removed = []
 
-    for experiment in obsolete_experiments:
-        for suffix in obsolete_suffixes:
+    for experiment in removed_experiments:
+
+        for suffix in artifact_suffixes:
+
             path = OUTPUT_DIR / f"{experiment}{suffix}"
+
             if path.exists():
                 path.unlink()
                 removed.append(path.name)
 
     if removed:
-        print("\nRemoved obsolete Stage 2 artifacts:")
+
+        print("\nRemoved artifacts for unused Stage 2 models:")
+
         for filename in removed:
             print(f"  - {filename}")
-    else:
-        print("\nNo obsolete Stage 2 model artifacts found.")
 
+    else:
+        print("\nNo artifacts from unused Stage 2 models found.")
+
+
+# ============================================================
+# 16. MAIN
+# ============================================================
 
 def main():
 
@@ -980,33 +1006,28 @@ def main():
         exist_ok=True,
     )
 
-    remove_unused_model_artifacts()
-
     print("\n" + "=" * 110)
-    print("STAGE 2 - CONDITIONAL RAINFALL REGRESSION (GAMMA + HUBER)")
+    print("STAGE 2 - CONDITIONAL RAINFALL REGRESSION")
     print("=" * 110)
 
+    print(f"Model         : {MODEL_NAME}")
     print(f"Wet threshold : target_rain > {WET_THRESHOLD} mm/h")
-    print(f"Feature set   : {FEATURE_SET_NAME}")
-    print(f"Features      : {len(FEATURE_COLUMNS)}")
+    print(f"Feature set   : {FEATURE_SET_NAME} ({len(FEATURE_COLUMNS)} features)")
     print("Train         : 2017-2022")
     print("Calibration   : 2023")
     print("Evaluation    : 2024")
+    print("Target        : log1p(target_rain)")
+    print("Objective     : Gamma")
+    print("Sample weight : strong")
     print("Test.csv      : NOT LOADED")
 
     # --------------------------------------------------------
-    # Load data
+    # Data
     # --------------------------------------------------------
 
-    (
-        train_df,
-        calibration_df,
-        evaluation_df,
-    ) = load_and_prepare_data()
-
-    # --------------------------------------------------------
-    # Prepare wet-only Stage 2 data
-    # --------------------------------------------------------
+    train_df, calibration_df, evaluation_df = (
+        load_and_prepare_data()
+    )
 
     data = build_stage2_data(
         train_df,
@@ -1018,215 +1039,148 @@ def main():
     print("STAGE 2 DATA SUMMARY")
     print("=" * 100)
 
-    print(f"Train total rows       : {len(train_df):,}")
-    print(f"Train wet rows         : {len(data['train_y']):,}")
+    print(f"Train wet rows       : {len(data['train_y']):,}")
+    print(f"Calibration wet rows : {len(data['calibration_y']):,}")
+    print(f"Evaluation wet rows  : {len(data['evaluation_wet_y']):,}")
 
-    print(f"Calibration total rows : {len(calibration_df):,}")
-    print(f"Calibration wet rows   : {len(data['calibration_y']):,}")
+    print(f"Train wet mean       : {data['train_y'].mean():.4f} mm/h")
+    print(f"Train wet median     : {np.median(data['train_y']):.4f} mm/h")
+    print(f"Train wet maximum    : {data['train_y'].max():.4f} mm/h")
 
-    print(f"Evaluation total rows  : {len(evaluation_df):,}")
-    print(f"Evaluation wet rows    : {len(data['evaluation_wet_y']):,}")
+    # --------------------------------------------------------
+    # Frozen Stage 1
+    # --------------------------------------------------------
 
-    print(
-        f"Train wet ratio        : "
-        f"{len(data['train_y']) / len(train_df):.4%}"
-    )
+    stage1_model, stage1_threshold = load_stage1_artifacts()
 
-    print(
-        f"Calibration wet ratio  : "
-        f"{len(data['calibration_y']) / len(calibration_df):.4%}"
-    )
+    # --------------------------------------------------------
+    # Train Stage 2
+    # --------------------------------------------------------
 
-    print(
-        f"Evaluation wet ratio   : "
-        f"{len(data['evaluation_wet_y']) / len(evaluation_df):.4%}"
-    )
+    model, best_iteration = train_lightgbm(data)
 
-    print(
-        f"Mean rainfall (train)  : "
-        f"{data['train_y'].mean():.4f} mm/h"
-    )
+    # --------------------------------------------------------
+    # Evaluate 2024
+    # --------------------------------------------------------
 
-    print(
-        f"Median rainfall (train): "
-        f"{np.median(data['train_y']):.4f} mm/h"
-    )
-
-    print(
-        f"Maximum rainfall       : "
-        f"{data['train_y'].max():.4f} mm/h"
+    result, prediction_df = evaluate_experiment(
+        model=model,
+        best_iteration=best_iteration,
+        data=data,
+        evaluation_df=evaluation_df,
+        stage1_model=stage1_model,
+        stage1_threshold=stage1_threshold,
     )
 
     # --------------------------------------------------------
-    # Load Stage 1 model and saved threshold
+    # Save model
     # --------------------------------------------------------
 
-    stage1_model, stage1_threshold = (
-        load_stage1_artifacts()
+    joblib.dump(
+        model,
+        MODEL_PATH,
     )
 
+    print(f"\nSaved model: {MODEL_PATH}")
+
+    save_feature_importance(model)
+
     # --------------------------------------------------------
-    # Two retained experiments
+    # Save comparison
     # --------------------------------------------------------
 
-    experiment_names = [
-        "LGBM_GAMMA",
-        "LGBM_HUBER",
-    ]
+    comparison = pd.DataFrame([result])
 
-    results = []
-    prediction_frames = []
-
-    for experiment_name in experiment_names:
-
-        # ----------------------------------------------------
-        # Train model
-        # ----------------------------------------------------
-
-        model, best_iteration = train_lightgbm(
-            experiment_name,
-            data,
-        )
-
-        # ----------------------------------------------------
-        # Evaluate
-        # ----------------------------------------------------
-
-        result, prediction_df = evaluate_experiment(
-            experiment_name=experiment_name,
-            model=model,
-            best_iteration=best_iteration,
-            data=data,
-            evaluation_df=evaluation_df,
-            stage1_model=stage1_model,
-            stage1_threshold=stage1_threshold,
-        )
-
-        results.append(result)
-        prediction_frames.append(prediction_df)
-
-        # ----------------------------------------------------
-        # Save model
-        # ----------------------------------------------------
-
-        model_path = (
-            OUTPUT_DIR
-            / f"{experiment_name.lower()}_model.joblib"
-        )
-
-        joblib.dump(
-            model,
-            model_path,
-        )
-
-        # ----------------------------------------------------
-        # Save feature importance
-        # ----------------------------------------------------
-
-        save_feature_importance(
-            model,
-            experiment_name,
-        )
-
-        print(
-            f"\nSaved model: {model_path}"
-        )
-
-    # ========================================================
-    # 16. FINAL COMPARISON
-    # ========================================================
-
-    comparison = pd.DataFrame(
-        results
+    ranking_column = (
+        "integrated_mae"
+        if "integrated_mae" in comparison.columns
+        else "conditional_mae_mm_h"
     )
-
-    # Primary ranking:
-    # integrated MAE if Stage 1 is available.
-    # Otherwise conditional MAE.
-    if "integrated_mae" in comparison.columns:
-
-        ranking_column = "integrated_mae"
-
-    else:
-
-        ranking_column = "conditional_mae_mm_h"
-
-    comparison = comparison.sort_values(
-        ranking_column,
-        ascending=True,
-    ).reset_index(drop=True)
 
     comparison.insert(
         0,
-        "rank",
-        np.arange(1, len(comparison) + 1),
+        "rank_by_" + ranking_column,
+        [1],
     )
 
     comparison.to_csv(
-        OUTPUT_DIR / "stage2_comparison_2024.csv",
+        OUTPUT_DIR / "stage2_imbalance_comparison_2024.csv",
         index=False,
     )
 
-    # ========================================================
-    # 17. COMBINED PREDICTIONS
-    # ========================================================
+    # --------------------------------------------------------
+    # Save all predictions
+    # --------------------------------------------------------
 
     combined_predictions = evaluation_df[
         [TIME_COLUMN, TARGET_COLUMN]
     ].copy()
 
-    for prediction_df in prediction_frames:
+    for column in prediction_df.columns:
 
-        for column in prediction_df.columns:
+        if column in (TIME_COLUMN, "actual_rain"):
+            continue
 
-            if column in (
-                TIME_COLUMN,
-                "actual_rain",
-            ):
-                continue
-
-            if column not in combined_predictions.columns:
-
-                combined_predictions[column] = (
-                    prediction_df[column].to_numpy()
-                )
+        if column not in combined_predictions.columns:
+            combined_predictions[column] = (
+                prediction_df[column].to_numpy()
+            )
 
     combined_predictions.to_csv(
-        OUTPUT_DIR / "stage2_all_predictions_2024.csv",
+        OUTPUT_DIR / "stage2_imbalance_all_predictions_2024.csv",
         index=False,
     )
 
-    # ========================================================
-    # 18. SAVE CONFIGURATION
-    # ========================================================
+    # --------------------------------------------------------
+    # Save configuration
+    # --------------------------------------------------------
 
     config = {
         "stage": 2,
         "method": "conditional_rainfall_regression",
+        "primary_model": MODEL_NAME,
+
         "wet_threshold_mm_h": WET_THRESHOLD,
+
         "target_column": TARGET_COLUMN,
         "time_column": TIME_COLUMN,
+
         "feature_set": FEATURE_SET_NAME,
         "feature_count": len(FEATURE_COLUMNS),
         "feature_columns": FEATURE_COLUMNS,
+
         "train_period": "2017-2022",
         "calibration_year": CALIBRATION_YEAR,
         "evaluation_year": EVALUATION_YEAR,
-        "calibration_method": "early_stopping",
+
+        "calibration_method": (
+            "early_stopping_on_2023_original_scale_mae"
+        ),
+
+        "objective": "gamma",
+        "target_transform": "log1p",
+        "prediction_inverse_transform": "expm1",
+
+        "weighted": True,
+        "weight_profile": "strong",
+        "weight_profiles": WEIGHT_PROFILES,
+
         "stage1_probability_threshold": stage1_threshold,
         "stage1_model_loaded": stage1_model is not None,
-        "experiments": experiment_names,
+
         "uses_test_csv": False,
-        "results": results,
+
+        "best_iteration": best_iteration,
+        "model_path": str(MODEL_PATH),
+        "results": [result],
     }
 
-    with (
-        OUTPUT_DIR / "stage2_config.json"
-    ).open(
+    config_path = OUTPUT_DIR / "stage2_imbalance_config.json"
+
+    with config_path.open(
         "w",
         encoding="utf-8",
     ) as file:
-
         json.dump(
             config,
             file,
@@ -1235,20 +1189,19 @@ def main():
             default=str,
         )
 
-    # ========================================================
-    # 19. PRINT FINAL TABLE
-    # ========================================================
+    # --------------------------------------------------------
+    # Display final results
+    # --------------------------------------------------------
 
-    print("\n" + "=" * 150)
-    print("STAGE 2 - FINAL COMPARISON (2024)")
-    print("=" * 150)
+    print("\n" + "=" * 155)
+    print("STAGE 2 - PRIMARY MODEL EVALUATION (2024)")
+    print("=" * 155)
 
     with pd.option_context(
         "display.max_columns", None,
-        "display.width", 300,
-        "display.max_colwidth", 30,
+        "display.width", 320,
+        "display.max_colwidth", 35,
     ):
-
         print(
             comparison.to_string(
                 index=False,
@@ -1256,20 +1209,37 @@ def main():
             )
         )
 
+    # --------------------------------------------------------
+    # Prediction distribution sanity check
+    # --------------------------------------------------------
+
+    print("\n" + "=" * 100)
+    print("2024 PREDICTION DISTRIBUTION SANITY CHECK")
+    print("=" * 100)
+
+    print(
+        pd.Series(
+            prediction_df[
+                f"{MODEL_NAME}_amount_prediction"
+            ]
+        ).describe(
+            percentiles=[0.5, 0.9, 0.95, 0.99, 0.999]
+        )
+    )
+
     print("\n" + "=" * 110)
-    print("STAGE 2 COMPLETED")
+    print("STAGE 2 TRAINING COMPLETED")
     print("=" * 110)
 
     print(f"Output directory: {OUTPUT_DIR.resolve()}")
+    print(f"Model artifact  : {MODEL_PATH}")
+    print(f"Config          : {config_path}")
 
     print(
         "Stage 1 integration: "
         + (
             "AVAILABLE"
-            if (
-                stage1_model is not None
-                and stage1_threshold is not None
-            )
+            if stage1_model is not None and stage1_threshold is not None
             else "NOT AVAILABLE"
         )
     )

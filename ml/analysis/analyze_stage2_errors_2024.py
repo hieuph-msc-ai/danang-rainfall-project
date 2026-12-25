@@ -1,35 +1,83 @@
-"""
-Analyze saved Stage 2 Huber/Gamma predictions on 2024 only.
-No training, tuning, threshold recalibration, or test.csv access.
 
-Run from project root:
+"""
+Stage 2 - Final Error Analysis (2024)
+
+Primary model:
+    LGBM_GAMMA_WEIGHTED_LOG1P
+Evaluation:
+    1. Conditional Stage 2: actual_rain > 0.1
+    2. Integrated Stage 1 + Stage 2: all 2024 samples
+    3. Rainfall intensity analysis
+    4. Heavy rainfall event metrics
+    5. Prediction bias and quantile analysis
+
+IMPORTANT:
+    - Uses saved prediction CSVs only.
+    - Does not train models.
+    - Does not recalibrate thresholds.
+    - Does not load test.csv.
+    - Uses saved integrated predictions from Stage 1 + Stage 2.
+    - Does not attempt spatial analysis because current prediction
+      CSVs do not contain a reliable grid identifier.
+
+Run:
     python -m ml.analysis.analyze_stage2_errors_2024
 """
 
 from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
 from sklearn.metrics import (
-    mean_absolute_error, mean_squared_error, median_absolute_error,
-    r2_score, precision_score, recall_score, f1_score,
+    mean_absolute_error,
+    mean_squared_error,
+    median_absolute_error,
+    r2_score,
+    precision_score,
+    recall_score,
+    f1_score,
 )
 
-from ml.config import TARGET_COLUMN, TIME_COLUMN, RAINFALL_OUTPUT_DIR
-from ml.training import selected_models as sm
+from ml.config import RAINFALL_OUTPUT_DIR
 
+
+# ============================================================
+# 1. CONFIGURATION
+# ============================================================
 
 WET_THRESHOLD = 0.1
-STAGE2_DIR = Path(RAINFALL_OUTPUT_DIR) / "stage2_rainfall_regression"
-OUTPUT_DIR = Path(RAINFALL_OUTPUT_DIR) / "stage2_error_analysis_2024"
+HEAVY_THRESHOLD = 7.5
+VERY_HEAVY_THRESHOLD = 20.0
+
+PRIMARY_MODEL = "LGBM_GAMMA_WEIGHTED_LOG1P"
 
 MODEL_FILES = {
-    "LGBM_HUBER": "lgbm_huber_predictions_2024.csv",
-    "LGBM_GAMMA": "lgbm_gamma_predictions_2024.csv",
+    "LGBM_GAMMA_WEIGHTED_LOG1P":
+        "lgbm_gamma_weighted_log1p_predictions_2024.csv",
 }
 
-BINS = [0.1, 2.5, 7.5, 20.0, np.inf]
+STAGE2_DIR = (
+    Path(RAINFALL_OUTPUT_DIR)
+    / "stage2_rainfall_regression"
+)
+
+OUTPUT_DIR = (
+    Path(RAINFALL_OUTPUT_DIR)
+    / "stage2_error_analysis_2024"
+)
+
+PLOT_DIR = OUTPUT_DIR / "plots"
+
+BINS = [
+    0.1,
+    2.5,
+    7.5,
+    20.0,
+    np.inf,
+]
+
 BIN_LABELS = [
     "Light [0.1, 2.5)",
     "Moderate [2.5, 7.5)",
@@ -37,183 +85,259 @@ BIN_LABELS = [
     "Very heavy >=20",
 ]
 
-GRID_NAMES = {
-    "1": "Hai Chau / Son Tra",
-    "3": "Cam Le / Ngu Hanh Son",
-    "4": "Lien Chieu",
-    "6": "Hoa Vang",
-    "7": "Hoa Vang West",
-    "8": "Hoa Vang South",
-}
 
+# ============================================================
+# 2. METRICS
+# ============================================================
 
-def regression_metrics(y, p):
-    y = np.asarray(y, dtype=float)
-    p = np.asarray(p, dtype=float)
-    e = p - y
+def regression_metrics(y_true, y_pred):
+
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
+
+    if len(y_true) == 0:
+        return {}
+
+    error = y_pred - y_true
+
     return {
-        "n": len(y),
-        "mae_mm_h": mean_absolute_error(y, p),
-        "rmse_mm_h": np.sqrt(mean_squared_error(y, p)),
-        "r2": r2_score(y, p) if len(y) >= 2 else np.nan,
-        "median_ae_mm_h": median_absolute_error(y, p),
-        "bias_mm_h": np.mean(e),
-        "underprediction_rate": np.mean(e < 0),
-        "overprediction_rate": np.mean(e > 0),
-        "mean_actual_mm_h": np.mean(y),
-        "mean_predicted_mm_h": np.mean(p),
+        "n": len(y_true),
+
+        "mae_mm_h": mean_absolute_error(
+            y_true,
+            y_pred,
+        ),
+
+        "rmse_mm_h": np.sqrt(
+            mean_squared_error(
+                y_true,
+                y_pred,
+            )
+        ),
+
+        "r2": (
+            r2_score(y_true, y_pred)
+            if len(y_true) >= 2
+            else np.nan
+        ),
+
+        "median_ae_mm_h": median_absolute_error(
+            y_true,
+            y_pred,
+        ),
+
+        "bias_mm_h": np.mean(error),
+
+        "underprediction_rate": np.mean(
+            error < 0
+        ),
+
+        "overprediction_rate": np.mean(
+            error > 0
+        ),
+
+        "mean_actual_mm_h": np.mean(y_true),
+
+        "mean_predicted_mm_h": np.mean(y_pred),
     }
 
 
-def event_metrics(y, p, threshold):
-    actual = np.asarray(y) >= threshold
-    predicted = np.asarray(p) >= threshold
-    tp = int((actual & predicted).sum())
-    fp = int((~actual & predicted).sum())
-    fn = int((actual & ~predicted).sum())
+def event_metrics(y_true, y_pred, threshold):
+
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
+
+    actual_event = y_true >= threshold
+    predicted_event = y_pred >= threshold
+
+    tp = int(
+        np.sum(actual_event & predicted_event)
+    )
+
+    fp = int(
+        np.sum(~actual_event & predicted_event)
+    )
+
+    fn = int(
+        np.sum(actual_event & ~predicted_event)
+    )
+
     return {
         "threshold_mm_h": threshold,
-        "actual_event_n": int(actual.sum()),
-        "predicted_event_n": int(predicted.sum()),
-        "precision": precision_score(actual, predicted, zero_division=0),
-        "recall": recall_score(actual, predicted, zero_division=0),
-        "f1": f1_score(actual, predicted, zero_division=0),
-        "csi": tp / (tp + fp + fn) if tp + fp + fn else 0.0,
-        "tp": tp, "fp": fp, "fn": fn,
+
+        "actual_event_n": int(
+            actual_event.sum()
+        ),
+
+        "predicted_event_n": int(
+            predicted_event.sum()
+        ),
+
+        "precision": precision_score(
+            actual_event,
+            predicted_event,
+            zero_division=0,
+        ),
+
+        "recall": recall_score(
+            actual_event,
+            predicted_event,
+            zero_division=0,
+        ),
+
+        "f1": f1_score(
+            actual_event,
+            predicted_event,
+            zero_division=0,
+        ),
+
+        "csi": (
+            tp / (tp + fp + fn)
+            if tp + fp + fn > 0
+            else 0.0
+        ),
+
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
     }
 
 
-def recover_2024_metadata():
-    # load_datasets reads train.csv + validation.csv only; never test.csv.
-    _, validation = sm.load_datasets()
-    engineered = sm.add_features(validation, "stage2_error_analysis_2024")
-    evaluation = engineered.loc[
-        engineered[TIME_COLUMN].dt.year == 2024
-    ].copy().reset_index(drop=True)
+# ============================================================
+# 3. LOAD SAVED PREDICTIONS
+# ============================================================
 
-    if evaluation.empty:
-        raise ValueError("No 2024 evaluation rows found.")
+def load_model_predictions(model_name, filename):
 
-    if "grid_id" in evaluation.columns:
-        grid_id = evaluation["grid_id"].astype(str)
-    elif "location_id" in evaluation.columns:
-        grid_id = evaluation["location_id"].astype(str)
-    elif {"grid_latitude", "grid_longitude"}.issubset(evaluation.columns):
-        grid_id = (
-            evaluation["grid_latitude"].round(5).astype(str)
-            + "_" + evaluation["grid_longitude"].round(5).astype(str)
-        )
-    else:
-        raise ValueError(
-            "Cannot recover grid identity: missing grid_id/location_id/coordinates."
-        )
-
-    metadata = pd.DataFrame({
-        TIME_COLUMN: evaluation[TIME_COLUMN],
-        "grid_id": grid_id,
-        "actual_from_validation": pd.to_numeric(
-            evaluation[TARGET_COLUMN], errors="raise"
-        ),
-    })
-
-    if "grid_latitude" in evaluation.columns:
-        metadata["grid_latitude"] = evaluation["grid_latitude"].to_numpy()
-    if "grid_longitude" in evaluation.columns:
-        metadata["grid_longitude"] = evaluation["grid_longitude"].to_numpy()
-
-    metadata["grid_name"] = metadata["grid_id"].map(GRID_NAMES).fillna(
-        metadata["grid_id"]
-    )
-    return metadata.reset_index(drop=True)
-
-
-def load_predictions(model_name, filename, metadata):
     path = STAGE2_DIR / filename
+
     if not path.exists():
         raise FileNotFoundError(
-            f"Missing {path}. Run the Stage 2 script first to create saved 2024 predictions."
+            f"Prediction file not found:\n{path}"
         )
 
-    pred = pd.read_csv(path)
-    if not {TIME_COLUMN, "actual_rain"}.issubset(pred.columns):
-        raise ValueError(f"{filename} must contain {TIME_COLUMN} and actual_rain.")
+    df = pd.read_csv(path)
 
-    amount_col = f"{model_name}_amount_prediction"
-    if amount_col not in pred.columns:
-        candidates = [c for c in pred.columns if c.endswith("_amount_prediction")]
-        if len(candidates) != 1:
+    amount_col = (
+        f"{model_name}_amount_prediction"
+    )
+
+    integrated_col = (
+        f"{model_name}_integrated_prediction"
+    )
+
+    required_columns = {
+        "actual_rain",
+        amount_col,
+    }
+
+    missing = required_columns - set(df.columns)
+
+    if missing:
+        raise ValueError(
+            f"{filename} is missing columns: {missing}"
+        )
+
+    if integrated_col not in df.columns:
+        raise ValueError(
+            f"{filename} does not contain {integrated_col}.\n"
+            "Integrated evaluation requires the saved Stage 1 + "
+            "Stage 2 predictions. Do not reconstruct them using "
+            "a newly calibrated threshold."
+        )
+
+    actual = pd.to_numeric(
+        df["actual_rain"],
+        errors="raise",
+    ).to_numpy(dtype=float)
+
+    amount = pd.to_numeric(
+        df[amount_col],
+        errors="raise",
+    ).to_numpy(dtype=float)
+
+    integrated = pd.to_numeric(
+        df[integrated_col],
+        errors="raise",
+    ).to_numpy(dtype=float)
+
+    if not (
+        np.isfinite(actual).all()
+        and np.isfinite(amount).all()
+        and np.isfinite(integrated).all()
+    ):
+        raise ValueError(
+            f"{model_name}: non-finite values found."
+        )
+
+    if len(df) == 0:
+        raise ValueError(
+            f"{model_name}: prediction file is empty."
+        )
+
+    if "timestamp" in df.columns:
+        timestamp_col = "timestamp"
+    elif "time" in df.columns:
+        timestamp_col = "time"
+    else:
+        timestamp_col = None
+
+    if timestamp_col is not None:
+
+        timestamps = pd.to_datetime(
+            df[timestamp_col],
+            errors="raise",
+            utc=True,
+        )
+
+        years = timestamps.dt.year.unique()
+
+        if len(years) != 1 or years[0] != 2024:
             raise ValueError(
-                f"Cannot identify prediction column in {filename}: {candidates}"
-            )
-        amount_col = candidates[0]
-
-    if len(pred) != len(metadata):
-        raise ValueError(
-            f"{model_name}: prediction rows ({len(pred)}) != metadata rows "
-            f"({len(metadata)}); refusing unsafe grid alignment."
-        )
-
-    pred_time = pd.to_datetime(
-        pred[TIME_COLUMN], errors="raise", utc=True
-    )
-
-    meta_time = pd.to_datetime(
-        metadata[TIME_COLUMN], errors="raise", utc=True
-    )
-
-    print(f"\n[{model_name}] TIMESTAMP DIAGNOSTICS")
-    print("-" * 70)
-
-    print("Prediction rows:", len(pred_time))
-    print("Metadata rows  :", len(meta_time))
-
-    print("Prediction timezone:", pred_time.dt.tz)
-    print("Metadata timezone  :", meta_time.dt.tz)
-
-    print("Same order:", pred_time.reset_index(drop=True).equals(
-        meta_time.reset_index(drop=True)
-    ))
-
-    print("Same timestamp distribution:", 
-        pred_time.value_counts().sort_index().equals(
-            meta_time.value_counts().sort_index()
-        ))
-
-    mismatch = pred_time.reset_index(drop=True) != meta_time.reset_index(drop=True)
-
-    print("Mismatched positions:", int(mismatch.sum()))
-
-    if mismatch.any():
-        positions = np.flatnonzero(mismatch.to_numpy())[:10]
-
-        print("\nFirst mismatches:")
-        for i in positions:
-            print(
-                f"Row {i}: "
-                f"prediction={pred_time.iloc[i]}, "
-                f"metadata={meta_time.iloc[i]}"
+                f"{model_name}: expected only 2024 predictions, "
+                f"found years {years.tolist()}."
             )
 
-    actual_saved = pd.to_numeric(pred["actual_rain"], errors="raise").to_numpy(float)
-    actual_rebuilt = metadata["actual_from_validation"].to_numpy(float)
-    if not np.allclose(actual_saved, actual_rebuilt, rtol=0, atol=1e-8):
-        raise ValueError(
-            f"{model_name}: saved actual_rain does not match validation.csv."
-        )
+    frame = pd.DataFrame({
 
-    amount = pd.to_numeric(pred[amount_col], errors="raise").to_numpy(float)
-    if not np.isfinite(amount).all():
-        raise ValueError(f"{model_name}: non-finite predictions found.")
+        "model": model_name,
 
-    frame = metadata.copy()
-    frame["model"] = model_name
-    frame["actual_rain"] = actual_saved
-    frame["prediction"] = np.maximum(amount, 0.0)
-    frame["error"] = frame["prediction"] - frame["actual_rain"]
-    frame["absolute_error"] = frame["error"].abs()
+        "actual_rain": actual,
 
-    # Stage 2 conditional evaluation: actual rainfall strictly > 0.1 mm/h.
-    frame = frame.loc[frame["actual_rain"] > WET_THRESHOLD].copy()
+        "stage2_prediction": np.maximum(
+            amount,
+            0.0,
+        ),
+
+        "integrated_prediction": np.maximum(
+            integrated,
+            0.0,
+        ),
+
+    })
+
+    frame["stage2_error"] = (
+        frame["stage2_prediction"]
+        - frame["actual_rain"]
+    )
+
+    frame["integrated_error"] = (
+        frame["integrated_prediction"]
+        - frame["actual_rain"]
+    )
+
+    frame["absolute_stage2_error"] = (
+        frame["stage2_error"].abs()
+    )
+
+    frame["absolute_integrated_error"] = (
+        frame["integrated_error"].abs()
+    )
+
+    frame["actual_wet"] = (
+        frame["actual_rain"] > WET_THRESHOLD
+    ).astype(int)
+
     frame["intensity_group"] = pd.cut(
         frame["actual_rain"],
         bins=BINS,
@@ -221,121 +345,718 @@ def load_predictions(model_name, filename, metadata):
         right=False,
         include_lowest=True,
     )
-    return frame.reset_index(drop=True)
+
+    print(
+        f"{model_name}: {len(frame):,} rows loaded."
+    )
+
+    return frame
 
 
-def grouped_metrics(frame, group_columns):
+# ============================================================
+# 4. CONDITIONAL STAGE 2 ANALYSIS
+# ============================================================
+
+def build_conditional_summary(data):
+
+    wet = data.loc[
+        data["actual_rain"] > WET_THRESHOLD
+    ].copy()
+
     rows = []
-    for keys, group in frame.groupby(group_columns, observed=True, sort=False):
-        if not isinstance(keys, tuple):
-            keys = (keys,)
-        row = dict(zip(group_columns, keys))
-        row.update(regression_metrics(group["actual_rain"], group["prediction"]))
-        rows.append(row)
+
+    for model_name, group in wet.groupby(
+        "model",
+        sort=False,
+    ):
+
+        rows.append({
+            "model": model_name,
+
+            "role": (
+                "PRIMARY"
+                if model_name == PRIMARY_MODEL
+                else "COMPARATOR"
+            ),
+
+            **regression_metrics(
+                group["actual_rain"],
+                group["stage2_prediction"],
+            ),
+        })
+
     return pd.DataFrame(rows)
 
 
-def main():
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    print("=" * 100)
-    print("STAGE 2 ERROR ANALYSIS - EVALUATION 2024")
-    print("Conditional domain: actual target_rain > 0.1 mm/h")
-    print("No training | No tuning | No threshold recalibration | test.csv NOT loaded")
-    print("=" * 100)
+def build_intensity_analysis(data):
 
-    metadata = recover_2024_metadata()
-    all_frames = []
+    wet = data.loc[
+        data["actual_rain"] > WET_THRESHOLD
+    ].copy()
 
-    for model_name, filename in MODEL_FILES.items():
-        frame = load_predictions(model_name, filename, metadata)
-        all_frames.append(frame)
-        print(f"{model_name}: {len(frame):,} wet samples; row alignment verified.")
+    rows = []
 
-    data = pd.concat(all_frames, ignore_index=True)
+    for model_name, group in wet.groupby(
+        "model",
+        sort=False,
+    ):
 
-    summary = grouped_metrics(data, ["model"])
-    by_intensity = grouped_metrics(data, ["model", "intensity_group"])
-    by_grid = grouped_metrics(data, ["model", "grid_id", "grid_name"])
+        for intensity, subset in group.groupby(
+            "intensity_group",
+            observed=True,
+            sort=False,
+        ):
 
-    events = []
-    for model_name, group in data.groupby("model", sort=False):
-        for threshold in (7.5, 20.0):
-            row = {"model": model_name}
-            row.update(event_metrics(
-                group["actual_rain"], group["prediction"], threshold
-            ))
-            events.append(row)
-    events = pd.DataFrame(events)
+            rows.append({
+                "model": model_name,
+                "intensity_group": str(intensity),
 
-    summary.to_csv(OUTPUT_DIR / "conditional_summary_2024.csv", index=False)
-    by_intensity.to_csv(OUTPUT_DIR / "error_by_intensity_2024.csv", index=False)
-    by_grid.to_csv(OUTPUT_DIR / "error_by_grid_2024.csv", index=False)
-    events.to_csv(OUTPUT_DIR / "heavy_rain_event_metrics_2024.csv", index=False)
-    data.to_csv(OUTPUT_DIR / "wet_sample_errors_2024.csv", index=False)
+                **regression_metrics(
+                    subset["actual_rain"],
+                    subset["stage2_prediction"],
+                ),
+            })
 
-    plot_dir = OUTPUT_DIR / "plots"
-    plot_dir.mkdir(exist_ok=True)
+    return pd.DataFrame(rows)
 
-    # Actual vs predicted.
+
+# ============================================================
+# 5. INTEGRATED STAGE 1 + STAGE 2 ANALYSIS
+# ============================================================
+
+def build_integrated_summary(data):
+
+    rows = []
+
+    for model_name, group in data.groupby(
+        "model",
+        sort=False,
+    ):
+
+        rows.append({
+            "model": model_name,
+
+            "role": (
+                "PRIMARY"
+                if model_name == PRIMARY_MODEL
+                else "COMPARATOR"
+            ),
+
+            **regression_metrics(
+                group["actual_rain"],
+                group["integrated_prediction"],
+            ),
+        })
+
+    return pd.DataFrame(rows)
+
+
+def build_integrated_by_intensity(data):
+
+    wet = data.loc[
+        data["actual_rain"] > WET_THRESHOLD
+    ].copy()
+
+    rows = []
+
+    for model_name, group in wet.groupby(
+        "model",
+        sort=False,
+    ):
+
+        for intensity, subset in group.groupby(
+            "intensity_group",
+            observed=True,
+            sort=False,
+        ):
+
+            rows.append({
+                "model": model_name,
+                "intensity_group": str(intensity),
+
+                **regression_metrics(
+                    subset["actual_rain"],
+                    subset["integrated_prediction"],
+                ),
+            })
+
+    return pd.DataFrame(rows)
+
+
+# ============================================================
+# 6. HEAVY RAIN EVENT ANALYSIS
+# ============================================================
+
+def build_event_analysis(data):
+
+    rows = []
+
+    for model_name, group in data.groupby(
+        "model",
+        sort=False,
+    ):
+
+        for scope, prediction_column in [
+            (
+                "Stage2_all_samples",
+                "stage2_prediction",
+            ),
+            (
+                "Integrated_all_samples",
+                "integrated_prediction",
+            ),
+        ]:
+
+            for threshold in [
+                HEAVY_THRESHOLD,
+                VERY_HEAVY_THRESHOLD,
+            ]:
+
+                rows.append({
+                    "model": model_name,
+                    "scope": scope,
+
+                    **event_metrics(
+                        group["actual_rain"],
+                        group[prediction_column],
+                        threshold,
+                    ),
+                })
+
+    return pd.DataFrame(rows)
+
+
+# ============================================================
+# 7. QUANTILE ANALYSIS
+# ============================================================
+
+def build_quantile_analysis(data):
+
+    wet = data.loc[
+        data["actual_rain"] > WET_THRESHOLD
+    ].copy()
+
+    rows = []
+
+    for model_name, group in wet.groupby(
+        "model",
+        sort=False,
+    ):
+
+        group = group.copy()
+
+        group["quantile_group"] = pd.qcut(
+            group["actual_rain"],
+            q=5,
+            duplicates="drop",
+        )
+
+        for quantile, subset in group.groupby(
+            "quantile_group",
+            observed=True,
+            sort=False,
+        ):
+
+            rows.append({
+                "model": model_name,
+                "quantile_group": str(quantile),
+
+                **regression_metrics(
+                    subset["actual_rain"],
+                    subset["stage2_prediction"],
+                ),
+            })
+
+    return pd.DataFrame(rows)
+
+
+# ============================================================
+# 8. PRIMARY MODEL COMPARISON
+# ============================================================
+
+def build_primary_comparison(
+    conditional,
+    integrated,
+):
+
+    left = conditional.rename(
+        columns={
+            "mae_mm_h": "conditional_mae",
+            "rmse_mm_h": "conditional_rmse",
+            "r2": "conditional_r2",
+            "bias_mm_h": "conditional_bias",
+        }
+    )
+
+    right = integrated.rename(
+        columns={
+            "mae_mm_h": "integrated_mae",
+            "rmse_mm_h": "integrated_rmse",
+            "r2": "integrated_r2",
+            "bias_mm_h": "integrated_bias",
+        }
+    )
+
+    columns_left = [
+        "model",
+        "role",
+        "conditional_mae",
+        "conditional_rmse",
+        "conditional_r2",
+        "conditional_bias",
+    ]
+
+    columns_right = [
+        "model",
+        "integrated_mae",
+        "integrated_rmse",
+        "integrated_r2",
+        "integrated_bias",
+    ]
+
+    result = left[columns_left].merge(
+        right[columns_right],
+        on="model",
+        how="inner",
+        validate="one_to_one",
+    )
+
+    result["is_primary"] = (
+        result["model"] == PRIMARY_MODEL
+    )
+
+    return result.sort_values(
+        "is_primary",
+        ascending=False,
+    ).reset_index(drop=True)
+
+
+# ============================================================
+# 9. PLOTS
+# ============================================================
+
+def create_plots(
+    data,
+    intensity,
+    integrated_summary,
+    events,
+):
+
+    PLOT_DIR.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    # --------------------------------------------------------
+    # 9.1 Actual vs predicted - primary model
+    # --------------------------------------------------------
+
+    primary = data.loc[
+        data["model"] == PRIMARY_MODEL
+    ].copy()
+
     fig, ax = plt.subplots(figsize=(8, 7))
-    upper = max(data["actual_rain"].max(), data["prediction"].max())
-    for name, group in data.groupby("model", sort=False):
-        ax.scatter(group["actual_rain"], group["prediction"],
-                   alpha=0.22, s=10, label=name)
-    ax.plot([0, upper], [0, upper], "--", linewidth=1)
-    ax.set(xlabel="Actual rainfall (mm/h)", ylabel="Predicted rainfall (mm/h)",
-           title="Stage 2 actual vs predicted - wet samples, 2024")
-    ax.legend()
+
+    upper = max(
+        primary["actual_rain"].max(),
+        primary["stage2_prediction"].max(),
+    )
+
+    ax.scatter(
+        primary["actual_rain"],
+        primary["stage2_prediction"],
+        alpha=0.2,
+        s=9,
+    )
+
+    ax.plot(
+        [0, upper],
+        [0, upper],
+        "--",
+        linewidth=1,
+    )
+
+    ax.set(
+        xlabel="Actual rainfall (mm/h)",
+        ylabel="Predicted rainfall (mm/h)",
+        title=f"{PRIMARY_MODEL} - Conditional Stage 2",
+    )
+
     ax.grid(alpha=0.25)
     fig.tight_layout()
-    fig.savefig(plot_dir / "actual_vs_predicted_2024.png", dpi=180)
+
+    fig.savefig(
+        PLOT_DIR / "primary_actual_vs_predicted.png",
+        dpi=180,
+    )
+
     plt.close(fig)
 
-    # Bias by intensity.
-    bias_pivot = by_intensity.pivot(
-        index="intensity_group", columns="model", values="bias_mm_h"
+    # --------------------------------------------------------
+    # 9.2 MAE by rainfall intensity
+    # --------------------------------------------------------
+
+    pivot = intensity.pivot(
+        index="intensity_group",
+        columns="model",
+        values="mae_mm_h",
     )
-    ax = bias_pivot.plot(kind="bar", figsize=(10, 6))
-    ax.axhline(0, linestyle="--", linewidth=1)
-    ax.set(ylabel="Bias (prediction - actual), mm/h",
-           xlabel="Actual rainfall intensity",
-           title="Stage 2 bias by rainfall intensity - 2024")
+
+    ax = pivot.plot(
+        kind="bar",
+        figsize=(11, 6),
+    )
+
+    ax.set(
+        ylabel="MAE (mm/h)",
+        xlabel="Rainfall intensity",
+        title="Conditional MAE by rainfall intensity",
+    )
+
     ax.grid(axis="y", alpha=0.25)
     plt.xticks(rotation=20, ha="right")
     plt.tight_layout()
-    plt.savefig(plot_dir / "bias_by_intensity_2024.png", dpi=180)
-    plt.close()
 
-    # MAE by grid.
-    grid_pivot = by_grid.pivot(
-        index="grid_name", columns="model", values="mae_mm_h"
+    plt.savefig(
+        PLOT_DIR / "mae_by_intensity.png",
+        dpi=180,
     )
-    ax = grid_pivot.plot(kind="bar", figsize=(11, 6))
-    ax.set(ylabel="MAE (mm/h)", xlabel="Grid",
-           title="Stage 2 MAE by grid - wet samples, 2024")
-    ax.grid(axis="y", alpha=0.25)
-    plt.xticks(rotation=25, ha="right")
-    plt.tight_layout()
-    plt.savefig(plot_dir / "mae_by_grid_2024.png", dpi=180)
+
     plt.close()
 
-    pd.set_option("display.max_columns", None)
-    pd.set_option("display.width", 220)
-    pd.set_option("display.float_format", lambda x: f"{x:.4f}")
+    # --------------------------------------------------------
+    # 9.3 Bias by rainfall intensity
+    # --------------------------------------------------------
 
-    for title, table in [
-        ("1. CONDITIONAL SUMMARY", summary),
-        ("2. ERROR BY RAINFALL INTENSITY", by_intensity),
-        ("3. ERROR BY GRID", by_grid),
-        ("4. HEAVY-RAIN EVENT METRICS", events),
-    ]:
-        print("\\n" + "=" * 100)
-        print(title)
-        print("=" * 100)
-        print(table.to_string(index=False))
+    pivot = intensity.pivot(
+        index="intensity_group",
+        columns="model",
+        values="bias_mm_h",
+    )
 
-    print("\\nSaved analysis to:", OUTPUT_DIR)
-    print("Plots saved to:", plot_dir)
+    ax = pivot.plot(
+        kind="bar",
+        figsize=(11, 6),
+    )
+
+    ax.axhline(
+        0,
+        linestyle="--",
+        linewidth=1,
+    )
+
+    ax.set(
+        ylabel="Bias (mm/h)",
+        xlabel="Rainfall intensity",
+        title="Conditional prediction bias by intensity",
+    )
+
+    ax.grid(axis="y", alpha=0.25)
+    plt.xticks(rotation=20, ha="right")
+    plt.tight_layout()
+
+    plt.savefig(
+        PLOT_DIR / "bias_by_intensity.png",
+        dpi=180,
+    )
+
+    plt.close()
+
+    # --------------------------------------------------------
+    # 9.4 Integrated MAE / RMSE
+    # --------------------------------------------------------
+
+    plot_df = integrated_summary.set_index(
+        "model"
+    )[["mae_mm_h", "rmse_mm_h"]]
+
+    ax = plot_df.plot(
+        kind="bar",
+        figsize=(10, 6),
+    )
+
+    ax.set(
+        ylabel="Error (mm/h)",
+        xlabel="Model",
+        title="Integrated Stage 1 + Stage 2 error - all 2024 samples",
+    )
+
+    ax.grid(axis="y", alpha=0.25)
+    plt.xticks(rotation=15, ha="right")
+    plt.tight_layout()
+
+    plt.savefig(
+        PLOT_DIR / "integrated_error_comparison.png",
+        dpi=180,
+    )
+
+    plt.close()
+
+    # --------------------------------------------------------
+    # 9.5 Heavy event F1
+    # --------------------------------------------------------
+
+    plot_df = events.loc[
+        events["scope"] == "Integrated_all_samples"
+    ].copy()
+
+    plot_df["event"] = plot_df[
+        "threshold_mm_h"
+    ].map({
+        7.5: "Heavy >= 7.5",
+        20.0: "Very heavy >= 20",
+    })
+
+    pivot = plot_df.pivot(
+        index="model",
+        columns="event",
+        values="f1",
+    )
+
+    ax = pivot.plot(
+        kind="bar",
+        figsize=(10, 6),
+    )
+
+    ax.set(
+        ylabel="F1",
+        xlabel="Model",
+        title="Integrated heavy rainfall event F1",
+    )
+
+    ax.set_ylim(0, 1)
+    ax.grid(axis="y", alpha=0.25)
+    plt.xticks(rotation=15, ha="right")
+    plt.tight_layout()
+
+    plt.savefig(
+        PLOT_DIR / "integrated_heavy_event_f1.png",
+        dpi=180,
+    )
+
+    plt.close()
+
+
+# ============================================================
+# 10. MAIN
+# ============================================================
+
+def main():
+
+    OUTPUT_DIR.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    print("\n" + "=" * 110)
+    print("STAGE 2 - FINAL MODEL ANALYSIS (2024)")
+    print("=" * 110)
+
+    print(f"Primary model : {PRIMARY_MODEL}")
+    print("Wet threshold : target_rain > 0.1 mm/h")
+    print("Heavy         : >= 7.5 mm/h")
+    print("Very heavy    : >= 20 mm/h")
+    print("Training      : DISABLED")
+    print("Threshold     : NOT recalibrated")
+    print("test.csv      : NOT LOADED")
+
+    # --------------------------------------------------------
+    # Load predictions
+    # --------------------------------------------------------
+
+    all_frames = []
+
+    for model_name, filename in MODEL_FILES.items():
+
+        frame = load_model_predictions(
+            model_name,
+            filename,
+        )
+
+        all_frames.append(frame)
+
+    data = pd.concat(
+        all_frames,
+        ignore_index=True,
+    )
+
+    # --------------------------------------------------------
+    # Validate sample counts
+    # --------------------------------------------------------
+
+    print("\nSample counts:")
+
+    for model_name, group in data.groupby(
+        "model",
+        sort=False,
+    ):
+
+        wet_count = int(
+            (group["actual_rain"] > WET_THRESHOLD).sum()
+        )
+
+        dry_count = len(group) - wet_count
+
+        print(
+            f"{model_name}: "
+            f"total={len(group):,}, "
+            f"wet={wet_count:,}, "
+            f"dry={dry_count:,}"
+        )
+
+    # --------------------------------------------------------
+    # Generate analysis
+    # --------------------------------------------------------
+
+    conditional = build_conditional_summary(data)
+
+    intensity = build_intensity_analysis(data)
+
+    integrated = build_integrated_summary(data)
+
+    integrated_intensity = (
+        build_integrated_by_intensity(data)
+    )
+
+    events = build_event_analysis(data)
+
+    quantiles = build_quantile_analysis(data)
+
+    comparison = build_primary_comparison(
+        conditional,
+        integrated,
+    )
+
+    # --------------------------------------------------------
+    # Save CSV
+    # --------------------------------------------------------
+
+    tables = {
+        "primary_model_comparison_2024.csv": comparison,
+
+        "conditional_summary_2024.csv": conditional,
+
+        "integrated_summary_2024.csv": integrated,
+
+        "error_by_intensity_2024.csv": intensity,
+
+        "integrated_error_by_intensity_2024.csv":
+            integrated_intensity,
+
+        "heavy_rain_event_metrics_2024.csv": events,
+
+        "error_by_quantile_2024.csv": quantiles,
+    }
+
+    for filename, table in tables.items():
+
+        table.to_csv(
+            OUTPUT_DIR / filename,
+            index=False,
+        )
+
+    data.to_csv(
+        OUTPUT_DIR / "all_model_predictions_2024.csv",
+        index=False,
+    )
+
+    # --------------------------------------------------------
+    # Generate plots
+    # --------------------------------------------------------
+
+    create_plots(
+        data,
+        intensity,
+        integrated,
+        events,
+    )
+
+    # --------------------------------------------------------
+    # Display results
+    # --------------------------------------------------------
+
+    pd.set_option(
+        "display.max_columns",
+        None,
+    )
+
+    pd.set_option(
+        "display.width",
+        240,
+    )
+
+    pd.set_option(
+        "display.float_format",
+        lambda x: f"{x:.4f}",
+    )
+
+    print("\n" + "=" * 120)
+    print("1. PRIMARY MODEL COMPARISON")
+    print("=" * 120)
+
+    print(
+        comparison.to_string(index=False)
+    )
+
+    print("\n" + "=" * 120)
+    print("2. CONDITIONAL STAGE 2 - WET SAMPLES ONLY")
+    print("=" * 120)
+
+    print(
+        conditional.to_string(index=False)
+    )
+
+    print("\n" + "=" * 120)
+    print("3. INTEGRATED STAGE 1 + STAGE 2 - ALL SAMPLES")
+    print("=" * 120)
+
+    print(
+        integrated.to_string(index=False)
+    )
+
+    print("\n" + "=" * 120)
+    print("4. CONDITIONAL ERROR BY RAINFALL INTENSITY")
+    print("=" * 120)
+
+    print(
+        intensity.to_string(index=False)
+    )
+
+    print("\n" + "=" * 120)
+    print("5. INTEGRATED ERROR BY RAINFALL INTENSITY")
+    print("=" * 120)
+
+    print(
+        integrated_intensity.to_string(index=False)
+    )
+
+    print("\n" + "=" * 120)
+    print("6. HEAVY RAIN EVENT METRICS - ALL SAMPLES")
+    print("=" * 120)
+
+    print(
+        events.to_string(index=False)
+    )
+
+    print("\n" + "=" * 120)
+    print("7. ERROR BY ACTUAL RAINFALL QUANTILE")
+    print("=" * 120)
+
+    print(
+        quantiles.to_string(index=False)
+    )
+
+    print("\n" + "=" * 110)
+    print("ANALYSIS COMPLETED")
+    print("=" * 110)
+
+    print("\nPrimary model:", PRIMARY_MODEL)
+
+    print("\nOutput directory:")
+    print(OUTPUT_DIR)
+
+    print("\nPlot directory:")
+    print(PLOT_DIR)
 
 
 if __name__ == "__main__":
