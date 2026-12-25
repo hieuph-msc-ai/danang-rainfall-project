@@ -1,299 +1,145 @@
 
 """
-Standalone combined rainfall regression experiments.
+Reusable feature-engineering utilities for rainfall models.
 
-Experiments:
-    R0: Base 32 features + Random Forest
-    R3: Base + temporal + spatial features + XGBoost Tweedie
-    R8: R3 + spatial contrast dynamics
-    R9: R3 + humidity dynamics
-    R12: R3 + temperature + humidity dynamics
-    R18: R3 + spatial + temperature + humidity dynamics
+Responsibilities:
+    - Load train.csv and validation.csv.
+    - Build the engineered features used by R18.
+    - Validate feature columns and values.
+    - Prepare model input matrices.
 
-Additional LightGBM experiments:
-    LGBM_R18_REG
-    LGBM_R18_TWEEDIE
-    LGBM_R18_HURDLE
-
-Protocol:
-    Train       : 2017-2022
-    Calibration : 2023
-    Evaluation  : 2024
-    Test        : test.csv is never loaded.
-
-Run:
-    python -m ml.training.selected_models
+R18 feature definitions are imported from ml.config.
+This module does not train models or load test.csv.
 """
 
 from __future__ import annotations
 
-import json
 import warnings
 from pathlib import Path
-from typing import Any
 
-import joblib
 import numpy as np
 import pandas as pd
-
-from sklearn.metrics import (
-    f1_score,
-    mean_absolute_error,
-    mean_squared_error,
-    r2_score,
-)
 
 from ml.config import (
     DATASET_OUTPUT_DIR,
     FEATURE_COLUMNS,
+    ALL_FEATURE_COLUMNS,
+    TEMPORAL_FEATURES,
+    SPATIAL_FEATURES,
+    SPATIAL_DYNAMICS_FEATURES,
+    TEMPERATURE_DYNAMICS_FEATURES,
+    HUMIDITY_DYNAMICS_FEATURES,
     TARGET_COLUMN,
     TIME_COLUMN,
-    RAINFALL_OUTPUT_DIR,
-)
-
-from ml.training.random_forest import (
-    fit_experiment,
-    calibrate_threshold,
-    HEAVY_RAIN_THRESHOLD,
-    WET_RAIN_THRESHOLD,
-    CALIBRATION_YEAR,
-    EVALUATION_YEAR,
 )
 
 
 # ============================================================
-# 1. CONFIGURATION
+# 1. FEATURE CONFIGURATION
 # ============================================================
 
 LOCAL_TIMEZONE = "Asia/Ho_Chi_Minh"
-RANDOM_STATE = 42
-
-OUTPUT_DIR = Path(RAINFALL_OUTPUT_DIR) / "selected_models_final"
-
-BASE_FEATURES = list(FEATURE_COLUMNS)
-
-TEMPORAL_FEATURES = [
-    "rain_delta_1h",
-    "rain_delta_3h",
-    "rain_recent_vs_previous_3h",
+EXTRA_FEATURES = [
+    column
+    for column in ALL_FEATURE_COLUMNS
+    if column not in FEATURE_COLUMNS
 ]
 
-SPATIAL_FEATURES = [
-    "spatial_rain_mean_other_grids",
-    "spatial_rain_max_other_grids",
-    "spatial_rain_std_other_grids",
-    "spatial_rain_nearest_1",
-    "spatial_rain_nearest_2",
-    "spatial_precip_mean_other_grids",
-    "spatial_precip_max_other_grids",
-]
 
-SPATIAL_DYNAMICS_FEATURES = [
-    "spatial_rain_contrast_mean",
-    "spatial_rain_contrast_max",
-    "spatial_rain_cv",
-    "spatial_nearest_gradient",
-    "spatial_nearest_gap",
-    "spatial_precip_contrast_mean",
-]
+def validate_feature_configuration() -> None:
+    """Check feature definitions imported from ml.config."""
 
-TEMPERATURE_DYNAMICS_FEATURES = [
-    "temperature_change_1h",
-    "temperature_change_3h",
-]
+    if len(ALL_FEATURE_COLUMNS) != len(set(ALL_FEATURE_COLUMNS)):
+        raise ValueError(
+            "ALL_FEATURE_COLUMNS contains duplicate feature names."
+        )
 
-HUMIDITY_DYNAMICS_FEATURES = [
-    "humidity_change_1h",
-    "humidity_change_3h",
-]
+    if len(FEATURE_COLUMNS) != 32:
+        raise ValueError(
+            f"Expected 32 base features, got {len(FEATURE_COLUMNS)}."
+        )
 
-R3_FEATURES = (
-    BASE_FEATURES
-    + TEMPORAL_FEATURES
-    + SPATIAL_FEATURES
-)
+    if len(ALL_FEATURE_COLUMNS) != 52:
+        raise ValueError(
+            f"Expected 52 R18 features, got {len(ALL_FEATURE_COLUMNS)}."
+        )
 
-R8_FEATURES = (
-    R3_FEATURES
-    + SPATIAL_DYNAMICS_FEATURES
-)
+    missing_base = [
+        column
+        for column in FEATURE_COLUMNS
+        if column not in ALL_FEATURE_COLUMNS
+    ]
 
-R9_FEATURES = (
-    R3_FEATURES
-    + HUMIDITY_DYNAMICS_FEATURES
-)
+    if missing_base:
+        raise ValueError(
+            f"R18 is missing base features: {missing_base}"
+        )
 
-R12_FEATURES = (
-    R3_FEATURES
-    + TEMPERATURE_DYNAMICS_FEATURES
-    + HUMIDITY_DYNAMICS_FEATURES
-)
 
-R18_FEATURES = (
-    R3_FEATURES
-    + SPATIAL_DYNAMICS_FEATURES
-    + TEMPERATURE_DYNAMICS_FEATURES
-    + HUMIDITY_DYNAMICS_FEATURES
-)
-
-EXTRA_FEATURES = (
-    TEMPORAL_FEATURES
-    + SPATIAL_FEATURES
-    + SPATIAL_DYNAMICS_FEATURES
-    + TEMPERATURE_DYNAMICS_FEATURES
-    + HUMIDITY_DYNAMICS_FEATURES
-)
+validate_feature_configuration()
 
 
 # ============================================================
-# 2. LIGHTGBM CONFIGURATION
+# 2. DATA LOADING
 # ============================================================
 
-# Use the same wet-rain threshold as the existing project.
-WET_THRESHOLD = WET_RAIN_THRESHOLD
+def prepare_dataframe(
+    frame: pd.DataFrame,
+) -> pd.DataFrame:
+    """Normalize timestamps to the project's local timezone."""
 
-LIGHTGBM_COMMON_PARAMS = {
-    "n_estimators": 700,
-    "learning_rate": 0.035,
-    "num_leaves": 31,
-    "max_depth": -1,
-    "min_child_samples": 80,
-    "subsample": 0.85,
-    "subsample_freq": 1,
-    "colsample_bytree": 0.85,
-    "reg_alpha": 0.1,
-    "reg_lambda": 2.0,
-    "random_state": RANDOM_STATE,
-    "n_jobs": -1,
-    "verbosity": -1,
-    "force_col_wise": True,
-}
-
-LIGHTGBM_HURDLE_CLASSIFIER_PARAMS = {
-    **LIGHTGBM_COMMON_PARAMS,
-    "n_estimators": 600,
-    "min_child_samples": 100,
-    "objective": "binary",
-    "class_weight": "balanced",
-}
-
-LIGHTGBM_EXPERIMENTS = [
-    {
-        "experiment": "LGBM_R18_REG",
-        "feature_set": "R18",
-        "regression_id": "LightGBM Regression",
-        "model_type": "lightgbm_reg",
-        "features": R18_FEATURES,
-    },
-    {
-        "experiment": "LGBM_R18_TWEEDIE",
-        "feature_set": "R18",
-        "regression_id": "LightGBM Tweedie",
-        "model_type": "lightgbm_tweedie",
-        "features": R18_FEATURES,
-    },
-    {
-        "experiment": "LGBM_R18_HURDLE",
-        "feature_set": "R18",
-        "regression_id": "LightGBM Hurdle",
-        "model_type": "lightgbm_hurdle",
-        "features": R18_FEATURES,
-    },
-]
-
-
-# ============================================================
-# 3. SELECTED EXPERIMENTS
-# ============================================================
-
-EXPERIMENTS = [
-    {
-        "experiment": "R0",
-        "feature_set": "BASE",
-        "regression_id": "R0",
-        "model_type": "legacy",
-        "features": BASE_FEATURES,
-    },
-    {
-        "experiment": "R3",
-        "feature_set": "BASE_PLUS_TEMPORAL_SPATIAL",
-        "regression_id": "R2",
-        "model_type": "legacy",
-        "features": R3_FEATURES,
-    },
-    {
-        "experiment": "R8",
-        "feature_set": "R3_PLUS_SPATIAL_DYNAMICS",
-        "regression_id": "R2",
-        "model_type": "legacy",
-        "features": R8_FEATURES,
-    },
-    {
-        "experiment": "R9",
-        "feature_set": "R3_PLUS_HUMIDITY_DYNAMICS",
-        "regression_id": "R2",
-        "model_type": "legacy",
-        "features": R9_FEATURES,
-    },
-    {
-        "experiment": "R12",
-        "feature_set": "R3_PLUS_TEMPERATURE_HUMIDITY_DYNAMICS",
-        "regression_id": "R2",
-        "model_type": "legacy",
-        "features": R12_FEATURES,
-    },
-    {
-        "experiment": "R18",
-        "feature_set": "R3_PLUS_SPATIAL_TEMPERATURE_HUMIDITY_DYNAMICS",
-        "regression_id": "R2",
-        "model_type": "legacy",
-        "features": R18_FEATURES,
-    },
-]
-
-ALL_EXPERIMENTS = EXPERIMENTS + LIGHTGBM_EXPERIMENTS
-
-
-# ============================================================
-# 4. LOAD AND PREPARE DATA
-# ============================================================
-
-def prepare_dataframe(frame: pd.DataFrame) -> pd.DataFrame:
-    frame = frame.copy()
+    result = frame.copy()
 
     timestamp = pd.to_datetime(
-        frame[TIME_COLUMN],
+        result[TIME_COLUMN],
         utc=True,
         errors="raise",
     )
 
-    frame[TIME_COLUMN] = timestamp.dt.tz_convert(LOCAL_TIMEZONE)
+    result[TIME_COLUMN] = timestamp.dt.tz_convert(
+        LOCAL_TIMEZONE
+    )
 
-    return frame.sort_values(
-        TIME_COLUMN
-    ).reset_index(drop=True)
+    return (
+        result.sort_values(TIME_COLUMN)
+        .reset_index(drop=True)
+    )
 
 
 def load_datasets() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Load train.csv and validation.csv.
+
+    This function intentionally does not load test.csv.
+    """
+
     train_path = Path(DATASET_OUTPUT_DIR) / "train.csv"
     validation_path = Path(DATASET_OUTPUT_DIR) / "validation.csv"
 
     if not train_path.exists():
-        raise FileNotFoundError(f"Cannot find dataset: {train_path}")
+        raise FileNotFoundError(
+            f"Cannot find dataset: {train_path}"
+        )
 
     if not validation_path.exists():
-        raise FileNotFoundError(f"Cannot find dataset: {validation_path}")
+        raise FileNotFoundError(
+            f"Cannot find dataset: {validation_path}"
+        )
 
     print(f"Loading: {train_path}")
-    train_df = prepare_dataframe(pd.read_csv(train_path))
+    train_df = prepare_dataframe(
+        pd.read_csv(train_path)
+    )
 
     print(f"Loading: {validation_path}")
-    validation_df = prepare_dataframe(pd.read_csv(validation_path))
+    validation_df = prepare_dataframe(
+        pd.read_csv(validation_path)
+    )
 
-    required = [
+    required_columns = [
         TIME_COLUMN,
         TARGET_COLUMN,
-        *BASE_FEATURES,
+        *FEATURE_COLUMNS,
     ]
 
     for name, frame in (
@@ -301,7 +147,8 @@ def load_datasets() -> tuple[pd.DataFrame, pd.DataFrame]:
         ("validation", validation_df),
     ):
         missing = [
-            column for column in required
+            column
+            for column in required_columns
             if column not in frame.columns
         ]
 
@@ -311,7 +158,7 @@ def load_datasets() -> tuple[pd.DataFrame, pd.DataFrame]:
             )
 
         numeric = frame[
-            [*BASE_FEATURES, TARGET_COLUMN]
+            [*FEATURE_COLUMNS, TARGET_COLUMN]
         ].apply(
             pd.to_numeric,
             errors="coerce",
@@ -321,7 +168,8 @@ def load_datasets() -> tuple[pd.DataFrame, pd.DataFrame]:
             numeric.to_numpy(dtype=float)
         ).all():
             raise ValueError(
-                f"{name}.csv contains NaN or infinite base features/target."
+                f"{name}.csv contains NaN or infinite "
+                "base features/target."
             )
 
         if (numeric[TARGET_COLUMN] < 0).any():
@@ -333,10 +181,13 @@ def load_datasets() -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 # ============================================================
-# 5. GRID IDENTIFICATION AND SPATIAL HELPERS
+# 3. GRID IDENTIFICATION
 # ============================================================
+def get_grid_keys(
+    frame: pd.DataFrame,
+) -> pd.Series:
+    """Create a consistent identifier for each weather grid."""
 
-def get_grid_keys(frame: pd.DataFrame) -> pd.Series:
     if "grid_id" in frame.columns:
         return frame["grid_id"].astype(str)
 
@@ -344,6 +195,7 @@ def get_grid_keys(frame: pd.DataFrame) -> pd.Series:
         "grid_latitude",
         "grid_longitude",
     }.issubset(frame.columns):
+
         return (
             frame["grid_latitude"].round(5).astype(str)
             + "_"
@@ -354,8 +206,8 @@ def get_grid_keys(frame: pd.DataFrame) -> pd.Series:
         return frame["location_id"].astype(str)
 
     raise ValueError(
-        "Spatial features require grid_id, grid_latitude/grid_longitude, "
-        "or location_id."
+        "Spatial features require grid_id, "
+        "grid_latitude/grid_longitude, or location_id."
     )
 
 
@@ -363,11 +215,14 @@ def get_grid_coordinates(
     frame: pd.DataFrame,
     grid_columns: list[str],
 ) -> tuple[np.ndarray, np.ndarray]:
+    """Return latitude and longitude for each grid."""
 
-    if {
+    coordinate_columns = {
         "grid_latitude",
         "grid_longitude",
-    }.issubset(frame.columns):
+    }
+
+    if coordinate_columns.issubset(frame.columns):
 
         coordinate_frame = (
             frame.groupby("_grid_key")[
@@ -391,7 +246,8 @@ def get_grid_coordinates(
         ):
             return latitudes, longitudes
 
-    # Deterministic fallback; this is not geographic distance.
+    # Deterministic fallback.
+    # This fallback is not a geographic distance.
     n_grids = len(grid_columns)
 
     return (
@@ -404,6 +260,7 @@ def calculate_haversine_matrix(
     latitudes: np.ndarray,
     longitudes: np.ndarray,
 ) -> np.ndarray:
+    """Calculate pairwise geographic distances between grids."""
 
     lat = np.radians(latitudes)
     lon = np.radians(longitudes)
@@ -424,16 +281,18 @@ def calculate_haversine_matrix(
 
 
 # ============================================================
-# 6. TEMPORAL FEATURES
+# 4. TEMPORAL FEATURES
 # ============================================================
-
 def add_temporal_features(
     frame: pd.DataFrame,
+    dataset_name: str = "dataset",
 ) -> pd.DataFrame:
+    """Create rainfall temporal features."""
 
     result = frame.copy()
 
     required = [
+        TIME_COLUMN,
         "rain",
         "rain_lag_1",
         "rain_lag_3",
@@ -441,22 +300,65 @@ def add_temporal_features(
         "rain_rolling_sum_6h",
     ]
 
+    # Validate required columns
     missing = [
-        column for column in required
+        column
+        for column in required
         if column not in result.columns
     ]
 
     if missing:
         raise ValueError(
-            f"Cannot build temporal features. Missing: {missing}"
+            f"{dataset_name}: missing temporal columns: {missing}"
         )
 
+    # Remove invalid timestamps
+    before = len(result)
+
+    result = result.loc[
+        result[TIME_COLUMN].notna()
+    ].copy()
+
+    removed_nat = before - len(result)
+
+    # Convert temporal source columns to numeric
+    result[required[1:]] = (
+        result[required[1:]]
+        .apply(pd.to_numeric, errors="coerce")
+    )
+
+    # Remove rows without sufficient historical data
+    source_values = result[
+        required[1:]
+    ].to_numpy(dtype=float)
+
+    valid_mask = np.isfinite(
+        source_values
+    ).all(axis=1)
+
+    removed_invalid = int(
+        (~valid_mask).sum()
+    )
+
+    result = result.loc[
+        valid_mask
+    ].copy()
+
+    if result.empty:
+        raise ValueError(
+            f"{dataset_name}: no valid rows remain "
+            "for temporal feature generation."
+        )
+
+    # Calculate original R18 temporal features
     result["rain_delta_1h"] = (
-        result["rain"] - result["rain_lag_1"]
+        result["rain"]
+        - result["rain_lag_1"]
     )
 
     result["rain_delta_3h"] = (
-        result["rain"] - result["rain_lag_3"]
+        result["rain"]
+        - result["rain_lag_3"]
     )
 
     result["rain_recent_vs_previous_3h"] = (
@@ -467,28 +369,126 @@ def add_temporal_features(
         )
     )
 
+    # Validate temporal outputs
+    temporal_features = [
+        "rain_delta_1h",
+        "rain_delta_3h",
+        "rain_recent_vs_previous_3h",
+    ]
+
+    temporal_values = result[
+        temporal_features
+    ].to_numpy(dtype=float)
+
+    if not np.isfinite(temporal_values).all():
+        raise ValueError(
+            f"{dataset_name}: temporal features still "
+            "contain NaN/inf after source filtering."
+        )
+
+    print(
+        f"[Temporal] Removed NaT rows: {removed_nat:,}"
+    )
+
+    print(
+        "[Temporal] Removed rows without sufficient "
+        f"historical data: {removed_invalid:,}"
+    )
+
+    print(
+        f"[Temporal] Valid rows: {len(result):,}"
+    )
+
     return result
 
 
 # ============================================================
-# 7. SPATIAL FEATURES
+# SPATIAL FEATURES
 # ============================================================
-
 def add_spatial_features(
     frame: pd.DataFrame,
-    dataset_name: str,
+    dataset_name: str = "dataset",
 ) -> pd.DataFrame:
+    """Calculate spatial rainfall and precipitation features."""
 
     result = frame.copy()
 
-    for column in ("rain", "precipitation"):
-        if column not in result.columns:
-            raise ValueError(
-                f"Spatial features require {column}."
-            )
+    # Validate source columns
+    required_columns = [
+        TIME_COLUMN,
+        "rain",
+        "precipitation",
+    ]
 
-    result["_grid_key"] = get_grid_keys(result).to_numpy()
+    missing_columns = [
+        column
+        for column in required_columns
+        if column not in result.columns
+    ]
 
+    if missing_columns:
+        raise ValueError(
+            f"{dataset_name}: missing required columns: "
+            f"{missing_columns}"
+        )
+
+    # Remove invalid timestamps
+    before = len(result)
+
+    result = result.loc[
+        result[TIME_COLUMN].notna()
+    ].copy()
+
+    removed_nat = before - len(result)
+
+    # Remove timestamps with insufficient source data
+    source_valid = (
+        result[["rain", "precipitation"]]
+        .notna()
+        .all(axis=1)
+        &
+        np.isfinite(
+            result[["rain", "precipitation"]]
+            .to_numpy(dtype=float)
+        ).all(axis=1)
+    )
+
+    valid_grid_count = (
+        source_valid.groupby(result[TIME_COLUMN])
+        .transform("sum")
+    )
+
+    valid_timestamps = valid_grid_count >= 2
+
+    removed_insufficient = int(
+        (~valid_timestamps).sum()
+    )
+
+    result = result.loc[
+        valid_timestamps
+    ].copy()
+
+    if result.empty:
+        raise ValueError(
+            f"{dataset_name}: no valid rows remain after "
+            "spatial source-data filtering."
+        )
+
+    print(
+        f"[Spatial] Removed NaT rows: {removed_nat:,}"
+    )
+
+    print(
+        "[Spatial] Removed rows at timestamps with "
+        f"insufficient source data: {removed_insufficient:,}"
+    )
+
+    # Prepare grid keys
+    result["_grid_key"] = get_grid_keys(
+        result
+    ).to_numpy()
+
+    # Other-grid statistics
     for source_column, prefix in (
         ("rain", "spatial_rain"),
         ("precipitation", "spatial_precip"),
@@ -516,7 +516,15 @@ def add_spatial_features(
 
         own_indices = result["_grid_key"].map(
             key_to_col
-        ).to_numpy(dtype=int)
+        )
+
+        if own_indices.isna().any():
+            raise ValueError(
+                f"{dataset_name}: some grid keys cannot be "
+                f"matched to {source_column} pivot columns."
+            )
+
+        own_indices = own_indices.to_numpy(dtype=int)
 
         masked = matrix.copy()
 
@@ -544,6 +552,7 @@ def add_spatial_features(
                     "spatial_rain_std_other_grids"
                 ] = np.nanstd(masked, axis=1)
 
+    # Nearest-grid rainfall
     rain_pivot = result.pivot_table(
         index=TIME_COLUMN,
         columns="_grid_key",
@@ -564,7 +573,15 @@ def add_spatial_features(
 
     own_indices = result["_grid_key"].map(
         key_to_col
-    ).to_numpy(dtype=int)
+    )
+
+    if own_indices.isna().any():
+        raise ValueError(
+            f"{dataset_name}: some grid keys cannot be "
+            "matched to rainfall pivot columns."
+        )
+
+    own_indices = own_indices.to_numpy(dtype=int)
 
     latitudes, longitudes = get_grid_coordinates(
         result,
@@ -612,35 +629,92 @@ def add_spatial_features(
         nearest_values[:, 1]
     )
 
+    # Handle missing spatial values
     for column in SPATIAL_FEATURES:
 
-        fill_column = (
-            "spatial_rain_mean_other_grids"
-            if "rain" in column
-            else "spatial_precip_mean_other_grids"
-        )
+        if "rain" in column:
+            fill_column = (
+                "spatial_rain_mean_other_grids"
+            )
+        else:
+            fill_column = (
+                "spatial_precip_mean_other_grids"
+            )
 
         result[column] = result[column].fillna(
             result[fill_column]
         )
 
+    # Validate spatial features
     spatial_values = result[
         SPATIAL_FEATURES
     ].to_numpy(dtype=float)
 
     if not np.isfinite(spatial_values).all():
 
-        bad = [
+        bad_mask = ~np.isfinite(
+            spatial_values
+        ).all(axis=1)
+
+        grid_coverage = (
+            result.groupby(TIME_COLUMN)["_grid_key"]
+            .nunique()
+        )
+
+        source_invalid = {}
+
+        for column in ["rain", "precipitation"]:
+            values = result[column].to_numpy(dtype=float)
+
+            source_invalid[column] = {
+                "NaN": int(np.isnan(values).sum()),
+                "Inf": int(np.isinf(values).sum()),
+            }
+
+        invalid_counts = {}
+
+        for column in SPATIAL_FEATURES:
+            values = result[column].to_numpy(dtype=float)
+
+            invalid_counts[column] = {
+                "NaN": int(np.isnan(values).sum()),
+                "Inf": int(np.isinf(values).sum()),
+            }
+
+        debug_columns = [
+            TIME_COLUMN,
+            "_grid_key",
+            "grid_id",
+            "location_id",
+            "rain",
+            "precipitation",
+            *SPATIAL_FEATURES,
+        ]
+
+        debug_columns = [
             column
-            for column in SPATIAL_FEATURES
-            if not np.isfinite(
-                result[column].to_numpy(dtype=float)
-            ).all()
+            for column in debug_columns
+            if column in result.columns
+        ]
+
+        debug = result.loc[
+            bad_mask,
+            debug_columns,
+        ].head(30)
+
+        diagnostic = [
+            f"Rows: {len(result):,} | Timestamps: {len(grid_coverage):,}",
+            f"Unique grids: {result['_grid_key'].nunique()}",
+            f"Grid coverage:\n{grid_coverage.value_counts().sort_index().to_string()}",
+            f"Invalid source values: {source_invalid}",
+            f"Invalid spatial features: {invalid_counts}",
+            f"Rows with invalid features: {int(bad_mask.sum()):,}",
+            f"Sample invalid rows:\n{debug.head(10).to_string(index=False)}",
         ]
 
         raise ValueError(
-            f"{dataset_name}: spatial features contain NaN/inf: {bad}. "
-            "Check same-timestamp grid coverage."
+            f"{dataset_name}: spatial features contain NaN/inf.\n"
+            + "\n".join(diagnostic)
         )
 
     return result.drop(
@@ -649,12 +723,12 @@ def add_spatial_features(
 
 
 # ============================================================
-# 8. WEATHER DYNAMICS
+# 6. WEATHER DYNAMICS
 # ============================================================
-
 def add_weather_dynamics_features(
     frame: pd.DataFrame,
 ) -> pd.DataFrame:
+    """Create temperature and humidity change features."""
 
     result = frame.copy()
 
@@ -710,12 +784,13 @@ def add_weather_dynamics_features(
 
 
 # ============================================================
-# 9. SPATIAL CONTRAST / HETEROGENEITY
+# 7. SPATIAL DYNAMICS
 # ============================================================
 
 def add_spatial_dynamics_features(
     frame: pd.DataFrame,
 ) -> pd.DataFrame:
+    """Create spatial contrast and heterogeneity features."""
 
     result = frame.copy()
 
@@ -731,7 +806,8 @@ def add_spatial_dynamics_features(
     ]
 
     missing = [
-        column for column in required
+        column
+        for column in required
         if column not in result.columns
     ]
 
@@ -779,79 +855,167 @@ def add_spatial_dynamics_features(
 
 
 # ============================================================
-# 10. BUILD ALL FEATURES
+# 8. BUILD R18 FEATURES
 # ============================================================
+
 
 def add_features(
     frame: pd.DataFrame,
-    dataset_name: str,
+    dataset_name: str = "dataset",
 ) -> pd.DataFrame:
+    """
+    Build all engineered features required by R18.
+    """
 
     print(
-        f"Building selected engineered features: {dataset_name}"
+        f"\nBuilding R18 features: {dataset_name}"
     )
 
-    result = add_temporal_features(frame)
+    # Validate base features
+    missing_base = [
+        column
+        for column in FEATURE_COLUMNS
+        if column not in frame.columns
+    ]
 
+    if missing_base:
+        raise ValueError(
+            f"{dataset_name}: missing base features: "
+            f"{missing_base}"
+        )
+
+    result = frame.copy()
+
+    initial_rows = len(result)
+
+    # Temporal features
+    result = add_temporal_features(
+        result,
+        dataset_name,
+    )
+
+    # Spatial features
     result = add_spatial_features(
         result,
         dataset_name,
     )
 
+    # Weather dynamics features
     result = add_weather_dynamics_features(
         result
     )
 
+    # Spatial dynamics features
     result = add_spatial_dynamics_features(
         result
     )
 
-    missing = [
+    # Validate feature configuration
+    missing_features = [
         column
-        for column in EXTRA_FEATURES
+        for column in ALL_FEATURE_COLUMNS
         if column not in result.columns
     ]
 
-    if missing:
+    if missing_features:
         raise ValueError(
-            f"{dataset_name}: failed to create features: {missing}"
+            f"{dataset_name}: failed to create R18 features: "
+            f"{missing_features}"
         )
 
-    values = result[
-        EXTRA_FEATURES
-    ].to_numpy(dtype=float)
+    # Validate all engineered features
+    values = (
+        result[EXTRA_FEATURES]
+        .apply(pd.to_numeric, errors="coerce")
+        .to_numpy(dtype=float)
+    )
 
     if not np.isfinite(values).all():
 
-        bad = [
-            column
-            for column in EXTRA_FEATURES
-            if not np.isfinite(
-                result[column].to_numpy(dtype=float)
-            ).all()
-        ]
+        bad_features = []
+        for column in EXTRA_FEATURES:
+            column_values = pd.to_numeric(
+                result[column],
+                errors="coerce",
+            ).to_numpy(dtype=float)
+
+            invalid_count = int(
+                (~np.isfinite(column_values)).sum()
+            )
+
+            if invalid_count > 0:
+                bad_features.append(
+                    f"{column}: {invalid_count} invalid rows"
+                )
 
         raise ValueError(
-            f"{dataset_name}: engineered features contain NaN/inf: {bad}"
+            f"{dataset_name}: engineered features contain "
+            "NaN/inf:\n"
+            + "\n".join(bad_features)
         )
+
+    # Final summary
+    print("\n" + "=" * 70)
+    print(f"R18 FEATURE GENERATION: {dataset_name}")
+    print("=" * 70)
+
+    print(
+        f"Initial rows: {initial_rows:,}"
+    )
+
+    print(
+        f"Final rows: {len(result):,}"
+    )
+
+    print(
+        f"Removed rows: {initial_rows - len(result):,}"
+    )
+
+    print(
+        f"Base features: {len(FEATURE_COLUMNS)}"
+    )
+
+    print(
+        f"Engineered features: {len(EXTRA_FEATURES)}"
+    )
+
+    print(
+        f"Total R18 features: {len(ALL_FEATURE_COLUMNS)}"
+    )
+
+    print(
+        "Feature validation: PASSED"
+    )
+
+    print("=" * 70)
 
     return result
 
 
 # ============================================================
-# 11. VALIDATION AND DATA HELPERS
+# 9. FEATURE VALIDATION
 # ============================================================
 
 def validate_features(
     frame: pd.DataFrame,
-    feature_columns: list[str],
-    dataset_name: str,
+    feature_columns: list[str] | None = None,
+    dataset_name: str = "dataset",
+    require_target: bool = True,
 ) -> None:
+    """
+    Validate feature existence and numeric values.
+
+    Set require_target=False when validating inference input,
+    because future rainfall targets are not available.
+    """
+
+    if feature_columns is None:
+        feature_columns = ALL_FEATURE_COLUMNS
 
     missing = [
         column
         for column in feature_columns
-        if column not in frame
+        if column not in frame.columns
     ]
 
     if missing:
@@ -870,26 +1034,48 @@ def validate_features(
             f"{dataset_name} contains NaN/inf features."
         )
 
-    target = pd.to_numeric(
-        frame[TARGET_COLUMN],
-        errors="coerce",
-    ).to_numpy(dtype=float)
+    if require_target:
 
-    if not np.isfinite(target).all():
-        raise ValueError(
-            f"{dataset_name} contains invalid target values."
-        )
+        if TARGET_COLUMN not in frame.columns:
+            raise ValueError(
+                f"{dataset_name} missing target: {TARGET_COLUMN}"
+            )
 
-    if (target < 0).any():
-        raise ValueError(
-            f"{dataset_name} contains negative rainfall."
-        )
+        target = pd.to_numeric(
+            frame[TARGET_COLUMN],
+            errors="coerce",
+        ).to_numpy(dtype=float)
 
+        if not np.isfinite(target).all():
+            raise ValueError(
+                f"{dataset_name} contains invalid target values."
+            )
+
+        if (target < 0).any():
+            raise ValueError(
+                f"{dataset_name} contains negative rainfall."
+            )
+
+
+# ============================================================
+# 10. MODEL INPUT
+# ============================================================
 
 def get_xy(
     frame: pd.DataFrame,
-    feature_columns: list[str],
+    feature_columns: list[str] | None = None,
 ) -> tuple[pd.DataFrame, np.ndarray]:
+    """Extract feature matrix and target array."""
+
+    if feature_columns is None:
+        feature_columns = ALL_FEATURE_COLUMNS
+
+    validate_features(
+        frame,
+        feature_columns,
+        dataset_name="model input",
+        require_target=True,
+    )
 
     x = frame[
         feature_columns
@@ -904,1370 +1090,3 @@ def get_xy(
     ).to_numpy(dtype=float)
 
     return x, y
-
-
-def validate_all_experiment_features(
-    train_df: pd.DataFrame,
-    validation_df: pd.DataFrame,
-) -> None:
-
-    for experiment in ALL_EXPERIMENTS:
-
-        name = experiment["experiment"]
-        features = experiment["features"]
-
-        validate_features(
-            train_df,
-            features,
-            f"{name} train",
-        )
-
-        validate_features(
-            validation_df,
-            features,
-            f"{name} validation",
-        )
-
-    print(
-        "All experiment features validated successfully."
-    )
-
-
-# ============================================================
-# 12. LIGHTGBM MODEL TRAINING
-# ============================================================
-
-def import_lightgbm():
-    try:
-        from lightgbm import (
-            LGBMRegressor,
-            LGBMClassifier,
-        )
-    except ImportError as exc:
-        raise ImportError(
-            "LightGBM is not installed. Install it with:\n"
-            "pip install lightgbm"
-        ) from exc
-
-    return LGBMRegressor, LGBMClassifier
-
-
-def select_hurdle_probability_threshold(
-    y_true: np.ndarray,
-    probabilities: np.ndarray,
-) -> tuple[float, pd.DataFrame]:
-
-    actual_wet = (
-        y_true >= WET_THRESHOLD
-    ).astype(int)
-
-    if len(np.unique(actual_wet)) < 2:
-        raise ValueError(
-            "2023 calibration data must contain both wet and dry samples."
-        )
-
-    thresholds = np.round(
-        np.arange(0.10, 0.901, 0.025),
-        3,
-    )
-
-    rows = []
-
-    for threshold in thresholds:
-
-        predicted_wet = (
-            probabilities >= threshold
-        ).astype(int)
-
-        f1 = f1_score(
-            actual_wet,
-            predicted_wet,
-            zero_division=0,
-        )
-
-        tp = int(
-            np.logical_and(
-                actual_wet == 1,
-                predicted_wet == 1,
-            ).sum()
-        )
-
-        fp = int(
-            np.logical_and(
-                actual_wet == 0,
-                predicted_wet == 1,
-            ).sum()
-        )
-
-        fn = int(
-            np.logical_and(
-                actual_wet == 1,
-                predicted_wet == 0,
-            ).sum()
-        )
-
-        precision = (
-            tp / (tp + fp)
-            if tp + fp else 0.0
-        )
-
-        recall = (
-            tp / (tp + fn)
-            if tp + fn else 0.0
-        )
-
-        rows.append({
-            "probability_threshold": float(threshold),
-            "wet_precision": float(precision),
-            "wet_recall": float(recall),
-            "wet_f1": float(f1),
-            "wet_tp": tp,
-            "wet_fp": fp,
-            "wet_fn": fn,
-        })
-
-    calibration_df = pd.DataFrame(rows)
-
-    calibration_df = calibration_df.sort_values(
-        [
-            "wet_f1",
-            "wet_precision",
-            "probability_threshold",
-        ],
-        ascending=[False, False, False],
-    ).reset_index(drop=True)
-
-    best_threshold = float(
-        calibration_df.iloc[0][
-            "probability_threshold"
-        ]
-    )
-
-    return best_threshold, calibration_df
-
-
-def fit_lightgbm_experiment(
-    experiment: dict[str, Any],
-    train_x: pd.DataFrame,
-    train_y: np.ndarray,
-    calibration_x: pd.DataFrame,
-    calibration_y: np.ndarray,
-) -> tuple[Any, dict[str, Any]]:
-
-    LGBMRegressor, LGBMClassifier = import_lightgbm()
-
-    experiment_id = experiment["experiment"]
-    model_type = experiment["model_type"]
-
-    metadata: dict[str, Any] = {
-        "model_type": model_type,
-        "training_rows": int(len(train_x)),
-        "wet_threshold_mm": float(WET_THRESHOLD),
-        "feature_count": int(train_x.shape[1]),
-        "random_state": RANDOM_STATE,
-    }
-
-    print(
-        f"\nTraining LightGBM model: {experiment_id}"
-    )
-
-    # --------------------------------------------------------
-    # REGRESSION
-    # --------------------------------------------------------
-
-    if model_type == "lightgbm_reg":
-
-        model = LGBMRegressor(
-            **LIGHTGBM_COMMON_PARAMS,
-            objective="regression",
-        )
-
-        model.fit(
-            train_x,
-            train_y,
-        )
-
-        metadata["objective"] = "regression"
-        metadata["training_rows_after_sampling"] = int(
-            len(train_x)
-        )
-
-        return model, metadata
-
-    # --------------------------------------------------------
-    # TWEEDIE
-    # --------------------------------------------------------
-
-    if model_type == "lightgbm_tweedie":
-
-        model = LGBMRegressor(
-            **LIGHTGBM_COMMON_PARAMS,
-            objective="tweedie",
-            tweedie_variance_power=1.5,
-        )
-
-        model.fit(
-            train_x,
-            train_y,
-        )
-
-        metadata["objective"] = "tweedie"
-        metadata["tweedie_variance_power"] = 1.5
-        metadata["training_rows_after_sampling"] = int(
-            len(train_x)
-        )
-
-        return model, metadata
-
-    # --------------------------------------------------------
-    # HURDLE
-    # --------------------------------------------------------
-
-    if model_type == "lightgbm_hurdle":
-
-        wet_mask = (
-            train_y >= WET_THRESHOLD
-        )
-
-        wet_y = wet_mask.astype(int)
-
-        if len(np.unique(wet_y)) < 2:
-            raise ValueError(
-                "Hurdle classifier training requires both wet and dry samples."
-            )
-
-        if int(wet_mask.sum()) < 10:
-            raise ValueError(
-                "Not enough wet samples to train Hurdle regression."
-            )
-
-        print(
-            f"Hurdle wet samples: {int(wet_mask.sum()):,}"
-        )
-
-        print(
-            f"Hurdle dry samples: {int((~wet_mask).sum()):,}"
-        )
-
-        classifier = LGBMClassifier(
-            **LIGHTGBM_HURDLE_CLASSIFIER_PARAMS,
-        )
-
-        classifier.fit(
-            train_x,
-            wet_y,
-        )
-
-        # Train amount regressor only on wet samples.
-        amount_regressor = LGBMRegressor(
-            **LIGHTGBM_COMMON_PARAMS,
-            objective="regression",
-        )
-
-        amount_regressor.fit(
-            train_x.loc[wet_mask],
-            train_y[wet_mask],
-        )
-
-        # Calibrate wet probability threshold on 2023 only.
-        calibration_probabilities = classifier.predict_proba(
-            calibration_x
-        )[:, 1]
-
-        wet_probability_threshold, wet_calibration_table = (
-            select_hurdle_probability_threshold(
-                calibration_y,
-                calibration_probabilities,
-            )
-        )
-
-        wet_calibration_table.to_csv(
-            OUTPUT_DIR
-            / f"{experiment_id.lower()}_wet_threshold_calibration_2023.csv",
-            index=False,
-        )
-
-        model = {
-            "model_type": "lightgbm_hurdle",
-            "classifier": classifier,
-            "amount_regressor": amount_regressor,
-            "wet_probability_threshold": wet_probability_threshold,
-            "wet_threshold_mm": float(WET_THRESHOLD),
-            "feature_columns": list(train_x.columns),
-        }
-
-        metadata.update({
-            "objective": "hurdle",
-            "classifier_objective": "binary",
-            "amount_regressor_objective": "regression",
-            "wet_probability_threshold": float(
-                wet_probability_threshold
-            ),
-            "training_wet_rows": int(wet_mask.sum()),
-            "training_dry_rows": int((~wet_mask).sum()),
-            "training_rows_after_sampling": int(len(train_x)),
-        })
-
-        print(
-            "Selected wet probability threshold: "
-            f"{wet_probability_threshold:.3f}"
-        )
-
-        return model, metadata
-
-    raise ValueError(
-        f"Unsupported LightGBM model type: {model_type}"
-    )
-
-
-# ============================================================
-# 13. LIGHTGBM PREDICTION
-# ============================================================
-
-def predict_lightgbm_experiment(
-    model: Any,
-    model_type: str,
-    x: pd.DataFrame,
-) -> np.ndarray:
-
-    if model_type in (
-        "lightgbm_reg",
-        "lightgbm_tweedie",
-    ):
-
-        predictions = model.predict(x)
-
-        return np.maximum(
-            np.asarray(predictions, dtype=float),
-            0.0,
-        )
-
-    if model_type == "lightgbm_hurdle":
-
-        classifier = model["classifier"]
-        amount_regressor = model["amount_regressor"]
-
-        probability_threshold = float(
-            model["wet_probability_threshold"]
-        )
-
-        wet_probabilities = classifier.predict_proba(
-            x
-        )[:, 1]
-
-        amount_predictions = amount_regressor.predict(
-            x
-        )
-
-        amount_predictions = np.maximum(
-            np.asarray(amount_predictions, dtype=float),
-            0.0,
-        )
-
-        predictions = np.where(
-            wet_probabilities >= probability_threshold,
-            amount_predictions,
-            0.0,
-        )
-
-        return predictions.astype(float)
-
-    raise ValueError(
-        f"Unsupported LightGBM model type: {model_type}"
-    )
-
-
-# ============================================================
-# 14. METRICS
-# ============================================================
-
-def calculate_regression_metrics(
-    y_true: np.ndarray,
-    y_pred: np.ndarray,
-) -> dict[str, float]:
-
-    y_pred = np.maximum(
-        y_pred,
-        0.0,
-    )
-
-    wet_mask = (
-        y_true >= WET_RAIN_THRESHOLD
-    )
-
-    heavy_mask = (
-        y_true >= HEAVY_RAIN_THRESHOLD
-    )
-
-    return {
-        "mae_mm": float(
-            mean_absolute_error(y_true, y_pred)
-        ),
-
-        "rmse_mm": float(
-            np.sqrt(
-                mean_squared_error(y_true, y_pred)
-            )
-        ),
-
-        "r2": float(
-            r2_score(y_true, y_pred)
-        ),
-
-        "wet_mae_mm": (
-            float(
-                mean_absolute_error(
-                    y_true[wet_mask],
-                    y_pred[wet_mask],
-                )
-            )
-            if wet_mask.any()
-            else float("nan")
-        ),
-
-        "wet_rmse_mm": (
-            float(
-                np.sqrt(
-                    mean_squared_error(
-                        y_true[wet_mask],
-                        y_pred[wet_mask],
-                    )
-                )
-            )
-            if wet_mask.any()
-            else float("nan")
-        ),
-
-        "heavy_mae_mm": (
-            float(
-                mean_absolute_error(
-                    y_true[heavy_mask],
-                    y_pred[heavy_mask],
-                )
-            )
-            if heavy_mask.any()
-            else float("nan")
-        ),
-
-        "heavy_rmse_mm": (
-            float(
-                np.sqrt(
-                    mean_squared_error(
-                        y_true[heavy_mask],
-                        y_pred[heavy_mask],
-                    )
-                )
-            )
-            if heavy_mask.any()
-            else float("nan")
-        ),
-    }
-
-
-def calculate_detection_metrics(
-    y_true: np.ndarray,
-    y_pred: np.ndarray,
-    prediction_threshold: float,
-) -> dict[str, Any]:
-
-    actual_heavy = (
-        y_true >= HEAVY_RAIN_THRESHOLD
-    )
-
-    predicted_heavy = (
-        y_pred >= prediction_threshold
-    )
-
-    tp = int(
-        np.logical_and(
-            actual_heavy,
-            predicted_heavy,
-        ).sum()
-    )
-
-    fp = int(
-        np.logical_and(
-            ~actual_heavy,
-            predicted_heavy,
-        ).sum()
-    )
-
-    fn = int(
-        np.logical_and(
-            actual_heavy,
-            ~predicted_heavy,
-        ).sum()
-    )
-
-    tn = int(
-        np.logical_and(
-            ~actual_heavy,
-            ~predicted_heavy,
-        ).sum()
-    )
-
-    precision = (
-        tp / (tp + fp)
-        if tp + fp else 0.0
-    )
-
-    recall = (
-        tp / (tp + fn)
-        if tp + fn else 0.0
-    )
-
-    f1 = (
-        2 * precision * recall / (precision + recall)
-        if precision + recall
-        else 0.0
-    )
-
-    csi = (
-        tp / (tp + fp + fn)
-        if tp + fp + fn
-        else 0.0
-    )
-
-    far = (
-        fp / (tp + fp)
-        if tp + fp
-        else 0.0
-    )
-
-    return {
-        "prediction_threshold_mm": float(
-            prediction_threshold
-        ),
-        "heavy_precision": float(precision),
-        "heavy_recall": float(recall),
-        "heavy_f1": float(f1),
-        "heavy_csi": float(csi),
-        "heavy_far": float(far),
-        "heavy_tp": tp,
-        "heavy_fp": fp,
-        "heavy_fn": fn,
-        "heavy_tn": tn,
-    }
-
-
-# ============================================================
-# 15. SAVE FEATURE IMPORTANCE
-# ============================================================
-
-def save_one_feature_importance(
-    model: Any,
-    experiment_id: str,
-    feature_columns: list[str],
-    suffix: str = "",
-) -> None:
-
-    if not hasattr(model, "feature_importances_"):
-        return
-
-    importance = np.asarray(
-        model.feature_importances_,
-        dtype=float,
-    )
-
-    if len(importance) != len(feature_columns):
-        raise ValueError(
-            f"{experiment_id}: feature importance length mismatch."
-        )
-
-    importance_df = pd.DataFrame({
-        "feature": feature_columns,
-        "importance": importance,
-    }).sort_values(
-        "importance",
-        ascending=False,
-    )
-
-    filename = (
-        f"{experiment_id.lower()}"
-        f"{suffix}_feature_importance.csv"
-    )
-
-    importance_df.to_csv(
-        OUTPUT_DIR / filename,
-        index=False,
-    )
-
-
-def save_feature_importance(
-    model: Any,
-    experiment_id: str,
-    feature_columns: list[str],
-    model_type: str,
-) -> None:
-
-    if model_type == "lightgbm_hurdle":
-
-        save_one_feature_importance(
-            model["classifier"],
-            experiment_id,
-            feature_columns,
-            suffix="_classifier",
-        )
-
-        save_one_feature_importance(
-            model["amount_regressor"],
-            experiment_id,
-            feature_columns,
-            suffix="_amount_regressor",
-        )
-
-        return
-
-    if model_type.startswith("lightgbm"):
-
-        save_one_feature_importance(
-            model,
-            experiment_id,
-            feature_columns,
-        )
-
-        return
-
-    save_one_feature_importance(
-        model,
-        experiment_id,
-        feature_columns,
-    )
-
-
-# ============================================================
-# 16. SAVE PREDICTIONS
-# ============================================================
-
-def save_predictions(
-    experiment_id: str,
-    evaluation_df: pd.DataFrame,
-    y_true: np.ndarray,
-    y_pred: np.ndarray,
-    threshold: float,
-) -> None:
-
-    metadata_columns = [
-        column
-        for column in (
-            TIME_COLUMN,
-            "grid_id",
-            "location_id",
-            "grid_latitude",
-            "grid_longitude",
-        )
-        if column in evaluation_df.columns
-    ]
-
-    prediction_df = evaluation_df[
-        metadata_columns
-    ].copy()
-
-    y_pred = np.maximum(
-        y_pred,
-        0.0,
-    )
-
-    prediction_df["y_true_mm"] = y_true
-    prediction_df["y_pred_mm"] = y_pred
-
-    prediction_df["actual_heavy"] = (
-        y_true >= HEAVY_RAIN_THRESHOLD
-    )
-
-    prediction_df["predicted_heavy"] = (
-        y_pred >= threshold
-    )
-
-    prediction_df["prediction_threshold_mm"] = (
-        threshold
-    )
-
-    prediction_df.to_csv(
-        OUTPUT_DIR
-        / f"{experiment_id.lower()}_predictions_2024.csv",
-        index=False,
-    )
-
-
-# ============================================================
-# 17. SAVE CONFIG
-# ============================================================
-
-def save_experiment_config(
-    experiment_id: str,
-    feature_set: str,
-    regression_id: str,
-    feature_columns: list[str],
-    metadata: dict[str, Any],
-    threshold: float,
-) -> None:
-
-    config = {
-        "experiment": experiment_id,
-        "feature_set": feature_set,
-        "regression_model": regression_id,
-        "features": feature_columns,
-        "feature_count": len(feature_columns),
-        "calibration_year": CALIBRATION_YEAR,
-        "evaluation_year": EVALUATION_YEAR,
-        "heavy_rain_threshold_mm": HEAVY_RAIN_THRESHOLD,
-        "wet_rain_threshold_mm": WET_RAIN_THRESHOLD,
-        "prediction_threshold_mm": threshold,
-        "threshold_selection": (
-            "Highest F1, then highest precision, "
-            "then highest prediction threshold"
-        ),
-        "metadata": metadata,
-        "test_csv_loaded": False,
-    }
-
-    with (
-        OUTPUT_DIR
-        / f"{experiment_id.lower()}_config.json"
-    ).open(
-        "w",
-        encoding="utf-8",
-    ) as file:
-
-        json.dump(
-            config,
-            file,
-            ensure_ascii=False,
-            indent=2,
-            default=str,
-        )
-
-
-# ============================================================
-# 18. RUN ONE EXPERIMENT
-# ============================================================
-
-def run_one_experiment(
-    experiment: dict[str, Any],
-    train_df: pd.DataFrame,
-    calibration_df: pd.DataFrame,
-    evaluation_df: pd.DataFrame,
-) -> dict[str, Any]:
-
-    experiment_id = experiment["experiment"]
-    feature_set = experiment["feature_set"]
-    regression_id = experiment["regression_id"]
-    model_type = experiment["model_type"]
-    feature_columns = experiment["features"]
-
-    print("\n" + "=" * 110)
-    print(f"RUNNING: {experiment_id}")
-    print(f"Feature set: {feature_set}")
-    print(f"Regression model: {regression_id}")
-    print(f"Model type: {model_type}")
-    print(f"Feature count: {len(feature_columns)}")
-    print("=" * 110)
-
-    validate_features(
-        train_df,
-        feature_columns,
-        f"{experiment_id} train",
-    )
-
-    validate_features(
-        calibration_df,
-        feature_columns,
-        f"{experiment_id} calibration",
-    )
-
-    validate_features(
-        evaluation_df,
-        feature_columns,
-        f"{experiment_id} evaluation",
-    )
-
-    train_x, train_y = get_xy(
-        train_df,
-        feature_columns,
-    )
-
-    calibration_x, calibration_y = get_xy(
-        calibration_df,
-        feature_columns,
-    )
-
-    evaluation_x, evaluation_y = get_xy(
-        evaluation_df,
-        feature_columns,
-    )
-
-    # --------------------------------------------------------
-    # FIT MODEL
-    # --------------------------------------------------------
-
-    if model_type.startswith("lightgbm"):
-
-        model, metadata = fit_lightgbm_experiment(
-            experiment=experiment,
-            train_x=train_x,
-            train_y=train_y,
-            calibration_x=calibration_x,
-            calibration_y=calibration_y,
-        )
-
-        calibration_predictions = (
-            predict_lightgbm_experiment(
-                model,
-                model_type,
-                calibration_x,
-            )
-        )
-
-        evaluation_predictions = (
-            predict_lightgbm_experiment(
-                model,
-                model_type,
-                evaluation_x,
-            )
-        )
-
-    else:
-
-        model, metadata = fit_experiment(
-            regression_id,
-            train_x,
-            train_y,
-        )
-
-        calibration_predictions = np.maximum(
-            model.predict(calibration_x),
-            0.0,
-        )
-
-        evaluation_predictions = np.maximum(
-            model.predict(evaluation_x),
-            0.0,
-        )
-
-    training_rows = metadata.get(
-        "training_rows_after_sampling",
-        len(train_x),
-    )
-
-    print(
-        f"Training rows after sampling: {training_rows:,}"
-    )
-
-    # --------------------------------------------------------
-    # CALIBRATE HEAVY RAIN THRESHOLD ON 2023
-    # --------------------------------------------------------
-
-    selected_threshold, calibration_table = (
-        calibrate_threshold(
-            calibration_y,
-            calibration_predictions,
-        )
-    )
-
-    calibration_table.to_csv(
-        OUTPUT_DIR
-        / f"{experiment_id.lower()}_threshold_calibration_2023.csv",
-        index=False,
-    )
-
-    # --------------------------------------------------------
-    # EVALUATE ON 2024
-    # --------------------------------------------------------
-
-    regression_metrics = calculate_regression_metrics(
-        evaluation_y,
-        evaluation_predictions,
-    )
-
-    detection_metrics = calculate_detection_metrics(
-        evaluation_y,
-        evaluation_predictions,
-        selected_threshold,
-    )
-
-    result = {
-        "experiment": experiment_id,
-        "feature_set": feature_set,
-        "regression_model": regression_id,
-        "model_type": model_type,
-        "feature_count": len(feature_columns),
-        **regression_metrics,
-        **detection_metrics,
-        "training_rows_after_sampling": training_rows,
-        "calibration_year": CALIBRATION_YEAR,
-        "evaluation_year": EVALUATION_YEAR,
-    }
-
-    if model_type == "lightgbm_hurdle":
-
-        result["wet_probability_threshold"] = float(
-            metadata["wet_probability_threshold"]
-        )
-
-        result["wet_threshold_mm"] = float(
-            WET_THRESHOLD
-        )
-
-    # --------------------------------------------------------
-    # SAVE MODEL AND OUTPUTS
-    # --------------------------------------------------------
-
-    joblib.dump(
-        model,
-        OUTPUT_DIR
-        / f"{experiment_id.lower()}_model.joblib",
-    )
-
-    save_feature_importance(
-        model,
-        experiment_id,
-        feature_columns,
-        model_type,
-    )
-
-    save_predictions(
-        experiment_id,
-        evaluation_df,
-        evaluation_y,
-        evaluation_predictions,
-        selected_threshold,
-    )
-
-    save_experiment_config(
-        experiment_id,
-        feature_set,
-        regression_id,
-        feature_columns,
-        metadata,
-        selected_threshold,
-    )
-
-    # --------------------------------------------------------
-    # PRINT RESULTS
-    # --------------------------------------------------------
-
-    print(f"MAE       : {result['mae_mm']:.5f}")
-    print(f"RMSE      : {result['rmse_mm']:.5f}")
-    print(f"R2        : {result['r2']:.5f}")
-
-    if model_type == "lightgbm_hurdle":
-        print(
-            "Wet probability threshold: "
-            f"{metadata['wet_probability_threshold']:.3f}"
-        )
-
-    print(
-        f"Heavy threshold : {selected_threshold:.2f} mm/h"
-    )
-
-    print(
-        f"Precision : {result['heavy_precision']:.5f}"
-    )
-
-    print(
-        f"Recall    : {result['heavy_recall']:.5f}"
-    )
-
-    print(
-        f"Heavy F1  : {result['heavy_f1']:.5f}"
-    )
-
-    print(
-        f"Heavy CSI : {result['heavy_csi']:.5f}"
-    )
-
-    print(
-        f"Heavy FAR : {result['heavy_far']:.5f}"
-    )
-
-    return result
-
-
-# ============================================================
-# 19. MAIN
-# ============================================================
-
-def main() -> None:
-
-    OUTPUT_DIR.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
-
-    print("\nLoading train.csv and validation.csv...")
-
-    train_df, validation_df = load_datasets()
-
-    print(
-        f"Original train rows      : {len(train_df):,}"
-    )
-
-    print(
-        f"Original validation rows : {len(validation_df):,}"
-    )
-
-    # Engineer features for each complete split before splitting
-    # validation into calibration and evaluation years.
-    print("\nBuilding engineered features...")
-
-    train_engineered = add_features(
-        train_df,
-        "train",
-    )
-
-    validation_engineered = add_features(
-        validation_df,
-        "validation",
-    )
-
-    validate_all_experiment_features(
-        train_engineered,
-        validation_engineered,
-    )
-
-    # --------------------------------------------------------
-    # TRAIN: 2017-2022
-    # --------------------------------------------------------
-
-    train_mask = (
-        train_engineered[TIME_COLUMN].dt.year
-        <= CALIBRATION_YEAR - 1
-    )
-
-    train_engineered = train_engineered.loc[
-        train_mask
-    ].copy()
-
-    if train_engineered.empty:
-        raise ValueError(
-            "Training dataset is empty."
-        )
-
-    # --------------------------------------------------------
-    # CALIBRATION: 2023
-    # --------------------------------------------------------
-
-    calibration_df = validation_engineered.loc[
-        validation_engineered[TIME_COLUMN].dt.year
-        == CALIBRATION_YEAR
-    ].copy()
-
-    # --------------------------------------------------------
-    # EVALUATION: 2024
-    # --------------------------------------------------------
-
-    evaluation_df = validation_engineered.loc[
-        validation_engineered[TIME_COLUMN].dt.year
-        == EVALUATION_YEAR
-    ].copy()
-
-    if calibration_df.empty:
-        raise ValueError(
-            f"No calibration data for {CALIBRATION_YEAR}."
-        )
-
-    if evaluation_df.empty:
-        raise ValueError(
-            f"No evaluation data for {EVALUATION_YEAR}."
-        )
-
-    train_y = train_engineered[
-        TARGET_COLUMN
-    ].to_numpy(dtype=float)
-
-    calibration_y = calibration_df[
-        TARGET_COLUMN
-    ].to_numpy(dtype=float)
-
-    evaluation_y = evaluation_df[
-        TARGET_COLUMN
-    ].to_numpy(dtype=float)
-
-    # --------------------------------------------------------
-    # DATA SUMMARY
-    # --------------------------------------------------------
-
-    print("\n" + "=" * 110)
-    print("SELECTED EXPERIMENTS")
-    print("=" * 110)
-
-    print(
-        f"Train rows       : {len(train_engineered):,}"
-    )
-
-    print(
-        f"Calibration rows : {len(calibration_df):,}"
-    )
-
-    print(
-        f"Evaluation rows  : {len(evaluation_df):,}"
-    )
-
-    print(
-        f"Train heavy rows : "
-        f"{int((train_y >= HEAVY_RAIN_THRESHOLD).sum()):,}"
-    )
-
-    print(
-        f"2023 heavy rows  : "
-        f"{int((calibration_y >= HEAVY_RAIN_THRESHOLD).sum()):,}"
-    )
-
-    print(
-        f"2024 heavy rows  : "
-        f"{int((evaluation_y >= HEAVY_RAIN_THRESHOLD).sum()):,}"
-    )
-
-    print(
-        f"Base features    : {len(BASE_FEATURES)}"
-    )
-
-    print(
-        f"R3 features      : {len(R3_FEATURES)}"
-    )
-
-    print(
-        f"R8 features      : {len(R8_FEATURES)}"
-    )
-
-    print(
-        f"R9 features      : {len(R9_FEATURES)}"
-    )
-
-    print(
-        f"R12 features     : {len(R12_FEATURES)}"
-    )
-
-    print(
-        f"R18 features     : {len(R18_FEATURES)}"
-    )
-
-    print(
-        "\nSelected models:"
-    )
-
-    for experiment in ALL_EXPERIMENTS:
-        print(
-            f"  - {experiment['experiment']} "
-            f"({len(experiment['features'])} features)"
-        )
-
-    print("\ntest.csv         : NOT LOADED / NOT USED")
-    print(f"Output directory : {OUTPUT_DIR.resolve()}")
-    print("=" * 110)
-
-    # --------------------------------------------------------
-    # RUN EXPERIMENTS
-    # --------------------------------------------------------
-
-    all_results = []
-
-    for experiment in ALL_EXPERIMENTS:
-
-        result = run_one_experiment(
-            experiment=experiment,
-            train_df=train_engineered,
-            calibration_df=calibration_df,
-            evaluation_df=evaluation_df,
-        )
-
-        all_results.append(result)
-
-    # --------------------------------------------------------
-    # COMPARISON
-    # --------------------------------------------------------
-
-    comparison_df = pd.DataFrame(
-        all_results
-    )
-
-    comparison_df = comparison_df.sort_values(
-        [
-            "heavy_f1",
-            "heavy_precision",
-            "mae_mm",
-        ],
-        ascending=[
-            False,
-            False,
-            True,
-        ],
-    ).reset_index(drop=True)
-
-    comparison_df.insert(
-        0,
-        "rank",
-        range(1, len(comparison_df) + 1),
-    )
-
-    comparison_df.to_csv(
-        OUTPUT_DIR / "combined_comparison_2024.csv",
-        index=False,
-    )
-
-    # --------------------------------------------------------
-    # REGRESSION METRICS
-    # --------------------------------------------------------
-
-    regression_columns = [
-        "experiment",
-        "regression_model",
-        "feature_count",
-        "mae_mm",
-        "rmse_mm",
-        "r2",
-        "wet_mae_mm",
-        "wet_rmse_mm",
-        "heavy_mae_mm",
-        "heavy_rmse_mm",
-    ]
-
-    comparison_df[
-        regression_columns
-    ].to_csv(
-        OUTPUT_DIR / "regression_metrics_2024.csv",
-        index=False,
-    )
-
-    # --------------------------------------------------------
-    # HEAVY RAIN DETECTION METRICS
-    # --------------------------------------------------------
-
-    detection_columns = [
-        "experiment",
-        "prediction_threshold_mm",
-        "heavy_precision",
-        "heavy_recall",
-        "heavy_f1",
-        "heavy_csi",
-        "heavy_far",
-        "heavy_tp",
-        "heavy_fp",
-        "heavy_fn",
-        "heavy_tn",
-    ]
-
-    if "wet_probability_threshold" in comparison_df.columns:
-        detection_columns.insert(
-            1,
-            "wet_probability_threshold",
-        )
-
-    detection_columns = [
-        column
-        for column in detection_columns
-        if column in comparison_df.columns
-    ]
-
-    comparison_df[
-        detection_columns
-    ].to_csv(
-        OUTPUT_DIR / "heavy_rain_detection_2024.csv",
-        index=False,
-    )
-
-    # --------------------------------------------------------
-    # DISPLAY COMPARISON
-    # --------------------------------------------------------
-
-    display_columns = [
-        "rank",
-        "experiment",
-        "feature_count",
-        "mae_mm",
-        "rmse_mm",
-        "r2",
-        "prediction_threshold_mm",
-        "heavy_precision",
-        "heavy_recall",
-        "heavy_f1",
-        "heavy_csi",
-        "heavy_far",
-        "heavy_tp",
-        "heavy_fp",
-        "heavy_fn",
-    ]
-
-    print("\n" + "=" * 160)
-    print("FINAL COMPARISON - 2024 EVALUATION")
-    print("=" * 160)
-
-    print(
-        comparison_df[
-            display_columns
-        ].to_string(
-            index=False,
-            float_format=lambda value: f"{value:.5f}",
-        )
-    )
-
-    # --------------------------------------------------------
-    # BEST MODELS
-    # --------------------------------------------------------
-
-    best_f1 = comparison_df.iloc[0]
-
-    best_mae = comparison_df.loc[
-        comparison_df["mae_mm"].idxmin()
-    ]
-
-    best_rmse = comparison_df.loc[
-        comparison_df["rmse_mm"].idxmin()
-    ]
-
-    print("\n" + "=" * 100)
-    print("BEST MODELS - 2024")
-    print("=" * 100)
-
-    print(
-        f"Best Heavy F1 : {best_f1['experiment']} "
-        f"({best_f1['heavy_f1']:.5f})"
-    )
-
-    print(
-        f"Best MAE      : {best_mae['experiment']} "
-        f"({best_mae['mae_mm']:.5f})"
-    )
-
-    print(
-        f"Best RMSE     : {best_rmse['experiment']} "
-        f"({best_rmse['rmse_mm']:.5f})"
-    )
-
-    # --------------------------------------------------------
-    # COMPLETION
-    # --------------------------------------------------------
-
-    print("\n" + "=" * 110)
-    print("EXPERIMENTS COMPLETED")
-    print("=" * 110)
-
-    print(
-        f"Results saved to:\n{OUTPUT_DIR.resolve()}"
-    )
-
-    print("\nGenerated summary files:")
-    print("- combined_comparison_2024.csv")
-    print("- regression_metrics_2024.csv")
-    print("- heavy_rain_detection_2024.csv")
-
-    print("\nIndividual outputs:")
-    print("- *_model.joblib")
-    print("- *_feature_importance.csv")
-    print("- *_predictions_2024.csv")
-    print("- *_config.json")
-    print("- *_threshold_calibration_2023.csv")
-    print("- *_wet_threshold_calibration_2023.csv (Hurdle only)")
-
-    print("\nData protocol:")
-    print("- Train       : 2017-2022")
-    print("- Calibration : 2023")
-    print("- Evaluation  : 2024")
-    print("- test.csv    : NOT LOADED")
-
-    print("=" * 110)
-
-
-if __name__ == "__main__":
-    main()

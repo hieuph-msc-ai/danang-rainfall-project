@@ -10,18 +10,6 @@ Evaluation:
     3. Rainfall intensity analysis
     4. Heavy rainfall event metrics
     5. Prediction bias and quantile analysis
-
-IMPORTANT:
-    - Uses saved prediction CSVs only.
-    - Does not train models.
-    - Does not recalibrate thresholds.
-    - Does not load test.csv.
-    - Uses saved integrated predictions from Stage 1 + Stage 2.
-    - Does not attempt spatial analysis because current prediction
-      CSVs do not contain a reliable grid identifier.
-
-Run:
-    python -m ml.analysis.analyze_stage2_errors_2024
 """
 
 from pathlib import Path

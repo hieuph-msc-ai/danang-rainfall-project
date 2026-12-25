@@ -7,13 +7,14 @@ from analysis.data_loader import load_weather_data
 from ml.config import (
     RAIN_LAGS,
     RAIN_ROLLING_WINDOWS,
-    FEATURE_COLUMNS,
+    ALL_FEATURE_COLUMNS,
     TARGET_COLUMN,
     TIME_COLUMN,
     WEATHER_FEATURES,
     WIND_FEATURES,
 )
 
+from ml.training import selected_models as sm
 
 def create_time_features(df: pd.DataFrame) -> pd.DataFrame:
     """Create cyclical time features for rainfall prediction."""
@@ -183,25 +184,36 @@ def build_features() -> pd.DataFrame:
     df = create_rainfall_features(df)
     df = create_target(df)
 
-    # Keep rows only when the next-hour target and selected model inputs exist.
-    df = df.dropna(subset=[TARGET_COLUMN, *FEATURE_COLUMNS]).reset_index(drop=True)
+    # Generate R18 engineered features using the existing
+    # feature engineering implementation.
+    df = sm.add_features(
+        df,
+        dataset_name="R18_FEATURE_DATASET",
+    )
+
+    # Keep only rows with complete target and all 52 R18 features.
+    df = df.dropna(
+        subset=[
+            TARGET_COLUMN,
+            *ALL_FEATURE_COLUMNS,
+        ]
+    ).reset_index(drop=True)
 
     print(f"Feature records: {len(df):,}")
     print(f"Locations: {df['location_id'].nunique()}")
 
-    # Keep only selected features and required metadata.
     selected_columns = [
         TIME_COLUMN,
         "location_id",
         "location_name",
         "grid_id",
-        *FEATURE_COLUMNS,
+        *ALL_FEATURE_COLUMNS,
         TARGET_COLUMN,
     ]
 
     df = df[selected_columns].copy()
 
-    print(f"Selected features: {len(FEATURE_COLUMNS)}")
+    print(f"Selected features: {len(ALL_FEATURE_COLUMNS)}")
     print(f"Final dataset shape: {df.shape}")
 
     return df

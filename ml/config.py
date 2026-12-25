@@ -10,17 +10,11 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 OUTPUT_ROOT = BASE_DIR / "ml" / "outputs"
 DATASET_OUTPUT_DIR = OUTPUT_ROOT / "datasets"
 EDA_OUTPUT_DIR = OUTPUT_ROOT / "eda"
-DEEP_LEARNING_OUTPUT_DIR = OUTPUT_ROOT / "deep_learning"
 RAINFALL_OUTPUT_DIR = OUTPUT_ROOT / "rainfall"
-DEEP_LEARNING_MODEL_OUTPUT_DIR = DEEP_LEARNING_OUTPUT_DIR / "models"
-DEEP_LEARNING_SCALER_OUTPUT_DIR = DEEP_LEARNING_OUTPUT_DIR / "scalers"
 
 for output_dir in (
     DATASET_OUTPUT_DIR,
     EDA_OUTPUT_DIR,
-    DEEP_LEARNING_OUTPUT_DIR,
-    DEEP_LEARNING_MODEL_OUTPUT_DIR,
-    DEEP_LEARNING_SCALER_OUTPUT_DIR,
 ):
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -40,6 +34,11 @@ VALIDATION_END = "2025-01-01"
 TRAIN_END_TIMESTAMP = pd.Timestamp(TRAIN_END, tz=TIMEZONE)
 VALIDATION_END_TIMESTAMP = pd.Timestamp(VALIDATION_END, tz=TIMEZONE)
 
+TRAIN_END_YEAR = 2022
+CALIBRATION_YEAR = 2023
+EVALUATION_YEAR = 2024
+RAIN_THRESHOLD = 0.1
+
 # Feature columns for model training
 WEATHER_FEATURES = [
     "temperature_2m",
@@ -57,9 +56,6 @@ WEATHER_FEATURES = [
     "wind_speed_100m",
     "wind_gusts_10m",
 ]
-# `surface_pressure` varies with point elevation within a shared model grid;
-# boundary-layer height and total-column water vapour lack full archive coverage.
-# They remain available in PostgreSQL/EDA but are excluded from the common model.
 
 # Wind direction features
 WIND_FEATURES = [
@@ -95,7 +91,43 @@ LOCATION_FEATURES = [
     "grid_longitude",
 ]
 
+TEMPORAL_FEATURES = [
+    "rain_delta_1h",
+    "rain_delta_3h",
+    "rain_recent_vs_previous_3h",
+]
+
+SPATIAL_FEATURES = [
+    "spatial_rain_mean_other_grids",
+    "spatial_rain_max_other_grids",
+    "spatial_rain_std_other_grids",
+    "spatial_rain_nearest_1",
+    "spatial_rain_nearest_2",
+    "spatial_precip_mean_other_grids",
+    "spatial_precip_max_other_grids",
+]
+
+SPATIAL_DYNAMICS_FEATURES = [
+    "spatial_rain_contrast_mean",
+    "spatial_rain_contrast_max",
+    "spatial_rain_cv",
+    "spatial_nearest_gradient",
+    "spatial_nearest_gap",
+    "spatial_precip_contrast_mean",
+]
+
+TEMPERATURE_DYNAMICS_FEATURES = [
+    "temperature_change_1h",
+    "temperature_change_3h",
+]
+
+HUMIDITY_DYNAMICS_FEATURES = [
+    "humidity_change_1h",
+    "humidity_change_3h",
+]
+
 # Combined feature columns
+FEATURE_SET_NAME = "ALL_ENGINEERED_FEATURES"
 FEATURE_COLUMNS = (
     WEATHER_FEATURES
     + WIND_FEATURES
@@ -104,6 +136,14 @@ FEATURE_COLUMNS = (
     + LOCATION_FEATURES
 )
 
+ALL_FEATURE_COLUMNS = (
+    FEATURE_COLUMNS
+    + TEMPORAL_FEATURES
+    + SPATIAL_FEATURES
+    + SPATIAL_DYNAMICS_FEATURES
+    + TEMPERATURE_DYNAMICS_FEATURES
+    + HUMIDITY_DYNAMICS_FEATURES
+)
 # Features used by the LSTM and GRU sequence models.
 DL_FEATURE_COLUMNS = (
     WEATHER_FEATURES + WIND_FEATURES + TIME_FEATURES + LOCATION_FEATURES
