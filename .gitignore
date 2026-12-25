@@ -16,3 +16,6 @@ analysis/outputs/
 ml/outputs/
 
 README.MD
+
+web/node_modules
+
