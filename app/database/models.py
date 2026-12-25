@@ -136,3 +136,58 @@ class DataCollectionLog(Base):
     records_fetched = Column(Integer, nullable=False, default=0)
 
     error_message = Column(Text, nullable=True)
+
+
+class RainfallPrediction(Base):
+    """Persisted next-hour prediction produced by a frozen model bundle."""
+
+    __tablename__ = "rainfall_predictions"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    run_id = Column(String(36), nullable=False, index=True)
+    grid_id = Column(String(80), nullable=False, index=True)
+    grid_latitude = Column(Float, nullable=False)
+    grid_longitude = Column(Float, nullable=False)
+    input_datetime = Column(DateTime(timezone=True), nullable=False)
+    target_datetime = Column(DateTime(timezone=True), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=text("CURRENT_TIMESTAMP"), nullable=False)
+    predicted_rain_mm_h = Column(Float, nullable=False)
+    wet_probability = Column(Float, nullable=False)
+    predicted_wet = Column(Boolean, nullable=False)
+    model_version = Column(String(100), nullable=False)
+    data_source = Column(String(100), nullable=False, default="open-meteo-ecmwf-ifs-forecast")
+
+    __table_args__ = (
+        Index("idx_rainfall_prediction_grid_target", "grid_id", "target_datetime"),
+    )
+
+
+class RainfallAlert(Base):
+    """Rain threshold alerts generated from persisted predictions."""
+
+    __tablename__ = "rainfall_alerts"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    run_id = Column(String(36), nullable=False, index=True)
+    grid_id = Column(String(80), nullable=False, index=True)
+    target_datetime = Column(DateTime(timezone=True), nullable=False)
+    predicted_rain_mm_h = Column(Float, nullable=False)
+    threshold_mm_h = Column(Float, nullable=False)
+    severity = Column(String(20), nullable=False)
+    message = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=text("CURRENT_TIMESTAMP"), nullable=False)
+
+
+class ForecastRun(Base):
+    """Operational log for manual or scheduled inference runs."""
+
+    __tablename__ = "forecast_runs"
+
+    run_id = Column(String(36), primary_key=True)
+    started_at = Column(DateTime(timezone=True), nullable=False)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    status = Column(String(20), nullable=False, index=True)
+    model_version = Column(String(100), nullable=False)
+    data_source = Column(String(100), nullable=False, default="open-meteo-ecmwf-ifs-forecast")
+    predictions_saved = Column(Integer, nullable=False, default=0)
+    error_message = Column(Text, nullable=True)
