@@ -1,9 +1,10 @@
-"""Repository for managing weather data queries."""
+"""Repository for managing collected weather data queries."""
 
-from sqlalchemy import bindparam, update
+from sqlalchemy import bindparam, case, func, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
-from app.database.models import WeatherData
+from app.database.models import Location, WeatherData
+from app.config.locations import LOCATIONS
 from app.utils.constant import HOURLY_VARIABLES
 
 
@@ -142,3 +143,55 @@ class WeatherRepository:
             )
             .count()
         )
+
+    def grid_history(
+        self,
+        *,
+        start_at,
+        end_at,
+        grid_id: str | None,
+        model: str,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[dict], int]:
+        """Read archived weather_data grouped into the six training grids."""
+        location_to_grid = {location["name"]: location["grid_id"] for location in LOCATIONS}
+        grid_to_locations: dict[str, list[str]] = {}
+        for location_name, location_grid in location_to_grid.items():
+            grid_to_locations.setdefault(location_grid, []).append(location_name)
+        if grid_id and grid_id not in grid_to_locations:
+            return [], 0
+
+        selected_names = grid_to_locations.get(grid_id, list(location_to_grid)) if grid_id else list(location_to_grid)
+        grid_expression = case(location_to_grid, value=Location.name, else_=None)
+        query = (
+            self.db.query(
+                grid_expression.label("grid_id"),
+                WeatherData.datetime.label("datetime"),
+                func.avg(WeatherData.rain).label("rain_mm_h"),
+                func.avg(WeatherData.precipitation).label("precipitation_mm"),
+                func.count(WeatherData.id).label("source_rows"),
+            )
+            .join(Location, Location.id == WeatherData.location_id)
+            .filter(
+                Location.name.in_(selected_names),
+                WeatherData.model == model,
+                WeatherData.datetime >= start_at,
+                WeatherData.datetime <= end_at,
+            )
+            .group_by(grid_expression, WeatherData.datetime)
+        )
+        total_count = query.count()
+        rows = (
+            query.order_by(WeatherData.datetime.desc(), grid_expression.asc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
+        return [{
+            "grid_id": row.grid_id,
+            "datetime": row.datetime,
+            "rain_mm_h": row.rain_mm_h,
+            "precipitation_mm": row.precipitation_mm,
+            "source_rows": row.source_rows,
+        } for row in rows], total_count
