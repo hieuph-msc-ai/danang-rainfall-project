@@ -85,10 +85,10 @@ Keep the process running while using this method. For automated collection witho
 The collector now requests dew point, vapour pressure deficit, mean sea-level pressure, cloud cover by layer, 100 m wind, 10 m gusts, boundary-layer height, and total-column water vapour in addition to the original fields. Existing rows can be filled with:
 
 ```bash
-python3 -m scripts.migrate_add_weather_fields
-python3 -m scripts.backfill_additional_weather_fields \
-  --start-date 2022-01-01 \
-  --end-date 2026-12-11
+python -m scripts.migrate_add_weather_fields
+python -m scripts.backfill \
+  --start-date 2026-12-13 \
+  --end-date 2026-12-25
 ```
 
 The backfill updates only these new columns on existing `weather_data` rows. It records per-location/month results in `data_collection_logs`; `PARTIAL` means the API returned timestamps that did not already exist in the table. The normal daily scheduler uses the expanded hourly-variable list automatically after the migration.
